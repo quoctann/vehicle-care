@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 )
 
@@ -21,6 +24,7 @@ type Options struct {
 	Address  string
 	Host     string
 	From     string
+	FromName string
 	Username string
 	Password string
 	StartTLS bool
@@ -110,7 +114,7 @@ func (s *Sender) Send(ctx context.Context, message user.MailMessage) error {
 		return errors.New("mail delivery failed")
 	}
 
-	body, err := encodeMessage(s.options.From, message)
+	body, err := encodeMessage(s.options.From, s.options.FromName, message, time.Now())
 	if err != nil {
 		return errors.New("mail encoding failed")
 	}
@@ -128,26 +132,45 @@ func (s *Sender) Send(ctx context.Context, message user.MailMessage) error {
 	return nil
 }
 
-func encodeMessage(from string, message user.MailMessage) ([]byte, error) {
+func encodeMessage(from, fromName string, message user.MailMessage, now time.Time) ([]byte, error) {
 	var body bytes.Buffer
 	alternatives := multipart.NewWriter(&body)
 
 	for _, part := range []struct{ contentType, text string }{{"text/plain", message.Text}, {"text/html", message.HTML}} {
+		if part.contentType == "text/html" && part.text == "" {
+			continue
+		}
 		writer, err := alternatives.CreatePart(textproto.MIMEHeader{
 			"Content-Type":              []string{part.contentType + "; charset=UTF-8"},
-			"Content-Transfer-Encoding": []string{"8bit"},
+			"Content-Transfer-Encoding": []string{"quoted-printable"},
 		})
 		if err != nil {
 			return nil, err
 		}
-		text := strings.ReplaceAll(strings.ReplaceAll(part.text, "\r\n", "\n"), "\n", "\r\n")
-		if _, err = writer.Write([]byte(text)); err != nil {
+		// Quoted-printable keeps Vietnamese text and long links intact on relays
+		// without 8BITMIME; the writer also normalizes line endings to CRLF.
+		encoder := quotedprintable.NewWriter(writer)
+		if _, err = encoder.Write([]byte(part.text)); err != nil {
+			return nil, err
+		}
+		if err = encoder.Close(); err != nil {
 			return nil, err
 		}
 	}
 	if err := alternatives.Close(); err != nil {
 		return nil, err
 	}
-	headers := "From: " + from + "\r\nTo: " + message.To + "\r\nSubject: " + message.Subject + "\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=" + alternatives.Boundary() + "\r\n\r\n"
+
+	// from was validated as a bare address, so it always has a domain.
+	domain := from[strings.LastIndex(from, "@")+1:]
+	headers := strings.Join([]string{
+		"From: " + (&mail.Address{Name: fromName, Address: from}).String(),
+		"To: " + message.To,
+		"Subject: " + mime.QEncoding.Encode("UTF-8", message.Subject),
+		"Date: " + now.Format(time.RFC1123Z),
+		"Message-ID: <" + uuid.NewString() + "@" + domain + ">",
+		"MIME-Version: 1.0",
+		"Content-Type: multipart/alternative; boundary=" + alternatives.Boundary(),
+	}, "\r\n") + "\r\n\r\n"
 	return append([]byte(headers), body.Bytes()...), nil
 }

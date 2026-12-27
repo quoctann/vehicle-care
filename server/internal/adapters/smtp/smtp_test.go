@@ -62,18 +62,34 @@ func TestSMTPDelivery(t *testing.T) {
 			}
 		}
 	}()
-	sender := New(Options{Address: listener.Addr().String(), Host: "localhost", From: "care@example.com", Timeout: time.Second})
-	if err := sender.Send(context.Background(), user.MailMessage{To: "person@example.com", Subject: "Verify email", Text: "Hello\nhttps://app.example.com/verify-email#token=secret", HTML: `<p>Hello</p><a href="https://app.example.com/verify-email#token=secret">Verify</a>`}); err != nil {
+	sender := New(Options{Address: listener.Addr().String(), Host: "localhost", From: "care@example.com", FromName: "Xế iu", Timeout: time.Second})
+	if err := sender.Send(context.Background(), user.MailMessage{To: "person@example.com", Subject: "Xác thực email", Text: "Xin chào\nhttps://app.example.com/verify-email#token=secret", HTML: `<p>Xin chào</p><a href="https://app.example.com/verify-email#token=secret">Verify</a>`}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case message := <-messages:
-		if !strings.Contains(message, "Subject: Verify email\r\n") || !strings.Contains(message, "#token=secret") {
-			t.Fatalf("bad message: %s", message)
+		for _, char := range message {
+			if char > 127 {
+				t.Fatalf("message must be 7-bit safe: %s", message)
+			}
 		}
 		parsed, err := mail.ReadMessage(strings.NewReader(message))
 		if err != nil {
 			t.Fatal(err)
+		}
+		subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
+		if err != nil || subject != "Xác thực email" {
+			t.Fatalf("bad subject %q: %v", subject, err)
+		}
+		from, err := parsed.Header.AddressList("From")
+		if err != nil || len(from) != 1 || from[0].Name != "Xế iu" || from[0].Address != "care@example.com" {
+			t.Fatalf("bad sender %v: %v", from, err)
+		}
+		if date, err := parsed.Header.Date(); err != nil || time.Since(date).Abs() > time.Minute {
+			t.Fatalf("bad date %v: %v", date, err)
+		}
+		if id := parsed.Header.Get("Message-ID"); !strings.HasPrefix(id, "<") || !strings.HasSuffix(id, "@example.com>") {
+			t.Fatalf("bad message ID %q", id)
 		}
 		contentType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
 		if err != nil || contentType != "multipart/alternative" {
@@ -89,8 +105,8 @@ func TestSMTPDelivery(t *testing.T) {
 				t.Fatalf("unexpected part: %v", part.Header)
 			}
 			body, err := io.ReadAll(part)
-			if err != nil || !strings.Contains(string(body), "#token=secret") {
-				t.Fatal("missing link in MIME part")
+			if err != nil || !strings.Contains(string(body), "#token=secret") || !strings.Contains(string(body), "Xin chào") {
+				t.Fatal("missing link or text in MIME part")
 			}
 		}
 		if _, err := parts.NextPart(); err != io.EOF {
@@ -203,5 +219,12 @@ func TestSMTPFailurePaths(t *testing.T) {
 	cancel()
 	if err := New(Options{Address: "127.0.0.1:1", From: "care@example.com"}).Send(ctx, user.MailMessage{To: "person@example.com"}); err == nil {
 		t.Fatal("expected canceled dial to fail")
+	}
+}
+
+func TestEncodeMessageWithoutHTMLIsPlainTextOnly(t *testing.T) {
+	raw, err := encodeMessage("care@example.com", "", user.MailMessage{To: "person@example.com", Subject: "x", Text: "link"}, time.Now())
+	if err != nil || !strings.Contains(string(raw), "text/plain") || strings.Contains(string(raw), "text/html") {
+		t.Fatalf("empty HTML must not become a blank part: %v %s", err, raw)
 	}
 }

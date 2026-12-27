@@ -12,6 +12,12 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const (
+	Local       string = "local"
+	Development string = "development"
+	Production  string = "production"
+)
+
 type Database struct {
 	Host     string `env:"DB_HOST,required"`
 	Port     int    `env:"DB_PORT" envDefault:"5432"`
@@ -104,10 +110,10 @@ type Config struct {
 	GoogleRedirectURL string `env:"GOOGLE_REDIRECT_URL"`
 
 	// TrustedProxies lists the IPs/CIDRs of the real reverse-proxy chain
-	// (frontend nginx, Ingress, load balancer). Gin uses these to decide
-	// whether X-Forwarded-For/Proto headers can be trusted for client IP and
-	// rate limiting. Leave empty to ignore all forwarding headers. Never set
-	// to 0.0.0.0/0 or ::/0.
+	// (frontend nginx, Ingress, load balancer). Only these peers may supply
+	// the client IP used for rate limiting, through CF-Connecting-IP first and
+	// X-Forwarded-For otherwise. Leave empty to ignore all forwarding headers.
+	// Never set to 0.0.0.0/0 or ::/0.
 	TrustedProxies []string `env:"TRUSTED_PROXIES"`
 
 	MailFrontendURL string        `env:"MAIL_FRONTEND_URL" envDefault:"http://localhost:5173"`
@@ -164,29 +170,35 @@ func (c Config) ValidateGoogle() error {
 	if !c.GoogleOAuthEnabled {
 		return nil
 	}
-	if c.Environment == "production" && !c.CookieSecure {
+
+	if c.Environment == Production && !c.CookieSecure {
 		return fmt.Errorf("Google OAuth requires COOKIE_SECURE=true in production")
 	}
+
 	if strings.TrimSpace(c.GoogleClientID) == "" || strings.TrimSpace(c.GoogleClientSecret) == "" {
 		return fmt.Errorf("Google OAuth requires client ID and secret")
 	}
+
 	for _, raw := range []string{c.GoogleRedirectURL, c.FrontendRedirectURL} {
 		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
 			return fmt.Errorf("invalid Google OAuth redirect configuration")
 		}
-		if c.Environment == "production" && u.Scheme != "https" {
+		if c.Environment == Production && u.Scheme != "https" {
 			return fmt.Errorf("Google OAuth requires HTTPS redirects in production")
 		}
 	}
+
 	u, _ := url.Parse(c.GoogleRedirectURL)
 	if u.Path != "/auth/google/callback" {
 		return fmt.Errorf("Google redirect must use /auth/google/callback")
 	}
+
 	frontend, _ := url.Parse(c.FrontendRedirectURL)
 	if frontend.Path != "" && frontend.Path != "/" {
 		return fmt.Errorf("FRONTEND_REDIRECT_URL must be an origin")
 	}
+
 	return nil
 }
 

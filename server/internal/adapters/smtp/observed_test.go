@@ -43,7 +43,13 @@ func TestObservedSenderRedactsSecrets(t *testing.T) {
 		t.Fatal("purpose must be an allowlisted constant")
 	}
 	logs.TakeAll()
-	if err := Observe(failingSender{}, zap.New(core)).Send(ctx, user.MailMessage{}); err != nil || logs.Len() != 0 {
+	if err := Observe(failingSender{}, zap.New(core)).Send(ctx, user.MailMessage{HTML: "<p>ok</p>"}); err != nil || logs.Len() != 0 {
 		t.Fatal("success must not produce failure event")
+	}
+	if err := Observe(failingSender{}, zap.New(core)).Send(ctx, user.MailMessage{To: secret, Text: secret, Purpose: "reset"}); err != nil || logs.Len() != 1 {
+		t.Fatal("missing HTML must be observed")
+	}
+	if fields := logs.All()[0].ContextMap(); fields["code"] != "mail_html_missing" || fields["purpose"] != "reset" || len(fields) != 3 {
+		t.Fatalf("unexpected diagnostic fields: %v", fields)
 	}
 }

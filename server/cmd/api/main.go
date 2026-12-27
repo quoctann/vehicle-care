@@ -103,6 +103,7 @@ func run() error {
 		Address:  net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(cfg.SMTPPort)),
 		Host:     cfg.SMTPHost,
 		From:     cfg.SMTPFrom,
+		FromName: "Xế iu",
 		Username: cfg.SMTPUsername,
 		Password: cfg.SMTPPassword,
 		StartTLS: cfg.SMTPStartTLS,

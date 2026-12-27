@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -38,6 +39,7 @@ type Server struct {
 	googleService   *user.GoogleService
 	authLimiter     AuthLimiter
 	apiLimiter      RateLimiter
+	trustedProxies  []netip.Prefix
 }
 
 type Service struct {
@@ -80,9 +82,11 @@ func New(svc *Service, cfg config.Config, logger *zap.Logger, pingers ...IPinger
 		s.telemetry(),
 		s.accessLog(),
 		s.recovery(),
+		s.securityHeaders(CSPOption{}),
 		s.cors(),
 		s.limitBody(),
 	)
+	s.trustedProxies = parseTrustedProxies(cfg.TrustedProxies)
 	s.router = router
 	s.routes()
 

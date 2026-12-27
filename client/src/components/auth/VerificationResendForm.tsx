@@ -8,9 +8,17 @@ import { useTranslation } from 'react-i18next';
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
-export function VerificationResendForm({ initialEmail = '' }: { initialEmail?: string }) {
+export function VerificationResendForm({
+  initialEmail = '',
+  fixedEmail,
+}: {
+  initialEmail?: string;
+  /** Known recipient, such as the signed-in account; hides the email field. */
+  fixedEmail?: string;
+}) {
   const { t } = useTranslation();
-  const [email, setEmail] = useState(initialEmail);
+  const [typedEmail, setEmail] = useState(initialEmail);
+  const email = fixedEmail ?? typedEmail;
   const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
@@ -44,15 +52,19 @@ export function VerificationResendForm({ initialEmail = '' }: { initialEmail?: s
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-3 text-left">
-      <Label htmlFor="resend-email">{t('common.email')}</Label>
-      <Input
-        id="resend-email"
-        type="email"
-        autoComplete="email"
-        required
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-      />
+      {fixedEmail === undefined ? (
+        <>
+          <Label htmlFor="resend-email">{t('common.email')}</Label>
+          <Input
+            id="resend-email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </>
+      ) : null}
       <Button variant="outline" type="submit" disabled={submitting || cooldown > 0}>
         {submitting
           ? t('auth.sending')

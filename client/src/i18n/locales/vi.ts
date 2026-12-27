@@ -279,6 +279,8 @@ export const vi = {
       returnSignIn: 'Quay lại đăng nhập',
       signOut: 'Đăng xuất',
       signingOut: 'Đang đăng xuất...',
+      emailUnverified: 'Email chưa được xác thực',
+      emailUnverifiedDescription: 'Vui lòng xác thực {{email}} qua liên kết trong email.',
       garage: 'Gara',
       emptyGarage: 'Gara của bạn đang trống',
       archived: 'Đã lưu trữ',
