@@ -99,3 +99,35 @@ test('forgot network errors do not claim acceptance and can be retried', async (
   await page.getByRole('button', { name: text.auth.sendResetLink }).click();
   await expect(page).toHaveURL('/forgot-password/sent');
 });
+
+test('settings reminds unverified accounts, resends, and updates after verifying elsewhere', async ({
+  page,
+}) => {
+  const account = {
+    id: 'c50fa56c-b7a0-43d0-9741-f81565bd2c1d',
+    email: 'driver@example.test',
+    name: 'Driver',
+    timezone: 'UTC+07:00',
+    email_verified: false,
+  };
+  let resendBody: unknown;
+  await page.route('http://localhost:4179/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/session') return route.fulfill({ json: { account } });
+    if (path === '/api/auth/verify-email/resend') {
+      resendBody = route.request().postDataJSON();
+      return route.fulfill({ json: {} });
+    }
+    return route.abort();
+  });
+  await page.goto('/settings');
+  const card = page.getByRole('region', { name: text.settings.emailUnverified });
+  await expect(card).toContainText(account.email);
+  await card.getByRole('button', { name: text.auth.resendEmail }).click();
+  await expect(card.getByRole('status')).toHaveText(text.auth.resent);
+  expect(resendBody).toEqual({ email: account.email });
+
+  account.email_verified = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(card).toHaveCount(0);
+});

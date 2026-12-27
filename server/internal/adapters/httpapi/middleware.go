@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -119,4 +122,114 @@ func (s *Server) accessLog() gin.HandlerFunc {
 		)
 		s.logger.Info("http request", fields...)
 	}
+}
+
+// Content Security Policy (CSP) options is response header telling the browser
+// which resources are allowed to be loaded and executed on the page. It helps
+// to mitigate XSS attacks and other code injection attacks.
+type CSPOption struct {
+	DefaultSrc string
+	ScriptSrc  string
+	StyleSrc   string
+	ImgSrc     string
+	FontSrc    string
+	ConnectSrc string
+	FrameSrc   string
+	MediaSrc   string
+	ObjectSrc  string
+}
+
+func (s *Server) securityHeaders(opts CSPOption) gin.HandlerFunc {
+	csp := fmt.Sprintf(
+		"default-src %s; script-src %s; style-src %s; img-src %s; font-src %s; connect-src %s; frame-src %s; media-src %s; object-src %s; frame-ancestors 'none'",
+		buildDirective("'self'", opts.DefaultSrc),
+		buildDirective("'self'", opts.ScriptSrc),
+		buildDirective("'self' 'unsafe-inline'", opts.StyleSrc),
+		buildDirective("'self' data: https:", opts.ImgSrc),
+		buildDirective("'self'", opts.FontSrc),
+		buildDirective("'self'", opts.ConnectSrc),
+		buildDirective("'none'", opts.FrameSrc),
+		buildDirective("'self'", opts.MediaSrc),
+		buildDirective("'none'", opts.ObjectSrc),
+	)
+
+	return func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("X-Frame-Options", "DENY")
+		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
+		c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		c.Header("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		c.Header("Content-Security-Policy", csp)
+		c.Next()
+	}
+}
+
+func buildDirective(base string, extra string) string {
+	var sources []string
+	for _, s := range strings.Split(extra, ",") {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			sources = append(sources, trimmed)
+		}
+	}
+	if len(sources) == 0 {
+		return base
+	}
+	// 'none' is only valid on its own; explicit sources replace it.
+	if base != "'none'" {
+		sources = append([]string{base}, sources...)
+	}
+	return strings.Join(sources, " ")
+}
+
+// clientIP returns the visitor address, or the zero Addr if it is unknown.
+// CF-Connecting-IP is only honoured from a TRUSTED_PROXIES peer; otherwise Gin
+// resolves X-Forwarded-For under the same trust list, or uses the TCP peer.
+//
+// The peer is always our own nginx pod in production, so this cannot detect a
+// request that skipped Cloudflare and reached the ingress directly. The ingress
+// itself must only be reachable through the tunnel.
+func (s *Server) clientIP(c *gin.Context) netip.Addr {
+	if s.trustedPeer(c.Request.RemoteAddr) {
+		if ip, err := netip.ParseAddr(singleHeader(c.Request, "CF-Connecting-IP")); err == nil && ip.Zone() == "" {
+			return ip.Unmap()
+		}
+	}
+
+	ip, _ := netip.ParseAddr(c.ClientIP())
+	return ip.Unmap()
+}
+
+func (s *Server) trustedPeer(remoteAddr string) bool {
+	peer, err := netip.ParseAddrPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	addr := peer.Addr().Unmap()
+	for _, prefix := range s.trustedProxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseTrustedProxies expects values accepted by ValidateTrustedProxies.
+func parseTrustedProxies(values []string) []netip.Prefix {
+	prefixes := make([]netip.Prefix, 0, len(values))
+	for _, value := range values {
+		if addr, err := netip.ParseAddr(value); err == nil {
+			addr = addr.Unmap()
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+		} else if prefix, err := netip.ParsePrefix(value); err == nil {
+			prefixes = append(prefixes, prefix.Masked())
+		}
+	}
+	return prefixes
+}
+
+func singleHeader(req *http.Request, key string) string {
+	if values := req.Header.Values(key); len(values) == 1 {
+		return values[0]
+	}
+	return ""
 }

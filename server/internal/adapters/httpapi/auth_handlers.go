@@ -35,6 +35,10 @@ func (s *Server) login(c *gin.Context) {
 		return
 	}
 
+	if !s.allowLogin(c, request.Email) {
+		return
+	}
+
 	account, sessionID, csrfToken, err := s.userService.Login(c.Request.Context(), request.Email, request.Password)
 	if err != nil {
 		s.writeError(c, err)

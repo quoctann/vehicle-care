@@ -69,19 +69,19 @@ func (s *Service) sendTokenMail(ctx context.Context, email string, kind TokenKin
 		return
 	}
 
-	path, subject, ttl := "/verify-email", "Verify your Vehicle Care email", "24 hours"
+	path, content := "/verify-email", verificationMail
 	if kind == TokenKindReset {
-		path, subject, ttl = "/reset-password", "Reset your Vehicle Care password", "30 minutes"
+		path, content = "/reset-password", resetMail
 	}
 
 	link := s.mail.frontendURL + path + "#" + url.Values{"token": []string{token}}.Encode()
-	text := subject + "\n\nOpen this link to continue:\n" + link + "\n\nThis link expires in " + ttl + ". If you did not request this email, you can ignore it.\n"
-	html, err := renderTokenHTML(subject, link, ttl)
+	html, err := content.html(email, s.mail.frontendURL, link)
 	if err != nil {
-		return
+		// Still deliver the link as plain text; the mail observer logs this.
+		html = ""
 	}
 
 	sendCtx, cancel := context.WithTimeout(ctx, s.mail.timeout)
 	defer cancel()
-	_ = s.mail.sender.Send(sendCtx, MailMessage{To: email, Subject: subject, Text: text, HTML: html, Purpose: string(kind)})
+	_ = s.mail.sender.Send(sendCtx, MailMessage{To: email, Subject: content.Subject, Text: content.text(email, link), HTML: html, Purpose: string(kind)})
 }

@@ -24,6 +24,10 @@ ASSET = b"/* routing smoke asset */"
 SW = b"/* routing smoke service worker */"
 COOKIE = "sid=smoke-session; csrf_token=smoke-csrf"
 CSRF = "smoke-csrf"
+DOCUMENT_HEADERS = (
+    "Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options",
+    "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security",
+)
 RESPONSE_COOKIE = "sid=smoke-refreshed; Path=/; HttpOnly; SameSite=Lax"
 
 
@@ -91,6 +95,8 @@ def check_proxy(base_url, path, method="GET", body=None):
     assert headers.get_content_type() == "application/json"
     assert headers["Set-Cookie"] == RESPONSE_COOKIE
     assert headers["X-Smoke-Upstream"] == "passed"
+    for name in DOCUMENT_HEADERS:
+        assert headers[name] is None, f"{path}: nginx must not duplicate backend header {name}"
     echoed = json.loads(response)
     assert echoed["fixture"] == "routing-upstream"
     assert echoed["method"] == method
@@ -127,6 +133,11 @@ def check_routes(base_url):
         status, headers, body = request(base_url, path)
         assert status == 200 and body == SPA, f"{path}: SPA fallback changed"
         assert headers.get_content_type() == "text/html"
+        for name in DOCUMENT_HEADERS:
+            assert len(headers.get_all(name, [])) == 1, f"{path}: expected one {name} header"
+        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        script_src = headers["Content-Security-Policy"].split("script-src ")[1].split(";")[0]
+        assert script_src == "'self'", f"{path}: unexpected script-src {script_src}"
     status, headers, body = request(base_url, "/assets/smoke.js")
     assert status == 200 and body == ASSET, "existing asset must be served unchanged"
     cache_control = ", ".join(headers.get_all("Cache-Control", []))

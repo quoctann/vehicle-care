@@ -336,10 +336,14 @@ không phải email. Mỗi account tối đa một danh tính Google.
   mà không sửa nghiệp vụ/frontend. Không gửi email trực tiếp từ HTTP handler.
 - Signup vẫn tạo phiên ngay, **chưa verified không chặn app/sync**. Mail gửi lỗi không
   rollback account/session; người dùng đăng nhập và yêu cầu gửi lại, không đăng ký lại.
+  Cài đặt hiện nhắc xác thực kèm nút gửi lại khi account chưa verified, chỉ để nhắc.
   Forgot/resend là xác nhận đã tiếp nhận, không bảo đảm mail tới inbox; account không
   tồn tại, đã verified hoặc Google-only (forgot) không làm lộ trạng thái qua response.
   Hai endpoint dùng chung response budget bằng `SMTP_TIMEOUT` cho cả no-op và gửi
   thật, giảm timing oracle; vì vậy yêu cầu vẫn đợi hết budget khi SMTP trả nhanh.
+- Mail tiếng Việt, plain-text + HTML mã hóa quoted-printable, có `Date`, `Message-ID`
+  theo domain của `SMTP_FROM` và tên người gửi `Xế iu`. Logo tải từ `MAIL_FRONTEND_URL`.
+  Lỗi dựng HTML vẫn gửi bản plain-text và ghi log `mail_html_missing`.
 - Gửi đồng bộ với timeout hữu hạn; chưa có durable queue/worker hoặc retry tự động.
   SMTP timeout có thể xảy ra sau khi provider nhận mail, không tự gửi lại mù. Link
   mới thay link cũ ngay khi tạo token, kể cả delivery sau đó thất bại. Recovery là
@@ -530,6 +534,10 @@ phải ở cùng public application origin, ví dụ
 `https://app.example.com/auth/google/callback`, proxy qua nginx tới backend.
 Không cần Ingress/backend hostname công khai riêng.
 
+Header bảo mật của trang HTML (CSP, chống nhúng iframe, HSTS...) nằm ở `location /`
+trong `client/nginx.conf`; phản hồi API do backend tự gắn, nginx không thêm bản thứ hai.
+Thêm script/ảnh/kết nối từ domain khác phải sửa CSP tại đó.
+
 Smoke test nginx thật: `python3 client/tests/nginx-routing/smoke.py` (Python 3 + Docker).
 Fixture upstream kiểm tra routing/headers/status, không thay real-backend auth test.
 
@@ -559,11 +567,19 @@ trong namespace mới, key tự hết hạn khi bucket có thể đầy trở l�
 session, không migrate SQL và không xóa key limiter cũ khi deploy.
 
 - Quota API theo IP: `API_RATE_LIMIT_PER_MINUTE=600`, `API_RATE_LIMIT_BURST=120`.
-  Auth giữ bucket riêng 30 token, refill 30/phút; link 5 token, refill 5/15 phút;
+  Auth giữ bucket riêng 30 token, refill 30/phút; login thêm bucket theo email đã
+  normalize/hash, 10 token, refill 10/15 phút; link 5 token, refill 5/15 phút;
   email recipient 3 token, refill 3/giờ. **Đây là refill liên tục, không phải hard
   cap rolling-window**: cho phép burst ban đầu rồi phục hồi dần.
 - Health, OPTIONS và Google callback không dùng quota API. Callback vẫn bắt buộc
-  state/browser binding hợp lệ. Chỉ tin forwarding headers từ `TRUSTED_PROXIES`.
+  state/browser binding hợp lệ. Chỉ tin forwarding headers từ `TRUSTED_PROXIES`:
+  ưu tiên `CF-Connecting-IP`, sau đó `X-Forwarded-For`. IPv6 gộp theo `/64`.
+- Peer của backend luôn là pod nginx, nên backend không phát hiện được request bỏ qua
+  Cloudflare để vào thẳng Traefik và tự đặt `CF-Connecting-IP`. Ingress chỉ được mở cho
+  tunnel (firewall hoặc bind loopback); đây là việc của hạ tầng, không phải của app.
+- Bucket login trừ cả lần đúng lẫn sai và chạy trước khi tra account. Người lạ có thể
+  làm cạn bucket của một email để tạm chặn login password; phiên đang mở và Google
+  login không bị ảnh hưởng.
 - Throttle trả 429 `rate_limited`, retryable, `Retry-After` (giây làm tròn lên);
   Redis lỗi trả 503, không fallback cho qua. Google start vẫn redirect `unavailable`.
   Nhiều user chung NAT/proxy chia bucket IP; đặt trusted proxies đúng, điều chỉnh

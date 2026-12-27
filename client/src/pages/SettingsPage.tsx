@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { AccountCard } from '@/components/settings/AccountCard';
+import { EmailVerificationCard } from '@/components/settings/EmailVerificationCard';
 import { GoogleAccountCard } from '@/components/settings/GoogleAccountCard';
 import { useGoogleCallback } from '@/hooks/useGoogleCallback';
 import { AppSettings } from '@/components/settings/AppSettings';
@@ -134,6 +135,7 @@ export function SettingsPage() {
             signingOut={signingOut}
             onSignOut={() => void handleSignOut()}
           />
+          <EmailVerificationCard key={account.id} account={account} />
           <GoogleAccountCard key={`${account.id}:${generation}`} accountId={account.id} />
           <GarageList
             vehicles={vehicles}

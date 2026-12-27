@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"html/template"
 	"strings"
 	"testing"
 	"time"
@@ -66,9 +67,12 @@ func TestMailDelivery(t *testing.T) {
 				t.Fatalf("delivery failed: messages=%d tokens=%d err=%v", len(mailer.messages), deps.tokens, err)
 			}
 			msg := mailer.messages[0]
-			path := "/verify-email#token="
+			path, subject, ttl := "/verify-email#token=", "Xác thực email", "24 giờ"
 			if kind == TokenKindReset {
-				path = "/reset-password#token="
+				path, subject, ttl = "/reset-password#token=", "Đặt lại mật khẩu", "30 phút"
+			}
+			if !strings.Contains(msg.Subject, subject) || !strings.Contains(msg.Text, ttl) || !strings.Contains(msg.HTML, ttl) {
+				t.Fatalf("wrong mail copy: %#v", msg)
 			}
 			if msg.To != "person@example.com" || !strings.Contains(msg.Text, "https://app.example.com"+path+deps.token) || strings.Contains(msg.Text, "?token=") {
 				t.Fatalf("unsafe or missing mail link: %#v", msg)
@@ -76,13 +80,18 @@ func TestMailDelivery(t *testing.T) {
 			if !strings.Contains(msg.HTML, `href="https://app.example.com`+path+deps.token+`"`) {
 				t.Fatalf("missing HTML action link: %s", msg.HTML)
 			}
+			for _, want := range []string{"person@example.com", `src="https://app.example.com/icons/apple-touch-icon.png"`, "<!--[if mso]>"} {
+				if !strings.Contains(msg.HTML, want) {
+					t.Fatalf("HTML mail lacks %q", want)
+				}
+			}
 		})
 	}
 }
 
 func TestMailTemplateEscapesHTML(t *testing.T) {
-	html, err := renderTokenHTML(`<script>alert(1)</script>`, "https://app.test", `<img src=x onerror=alert(1)>`)
-	if err != nil || strings.Contains(html, "<script>") || strings.Contains(html, "<img ") || !strings.Contains(html, "&lt;script&gt;") {
+	html, err := tokenMail{Subject: `<script>alert(1)</script>`, Expiry: `<img src=x onerror=alert(1)>`}.html(`<b>x</b>@example.com`, "https://app.test", "https://app.test/verify-email")
+	if err != nil || strings.Contains(html, "<script>") || strings.Contains(html, "<img src=x") || strings.Contains(html, "<b>x</b>") || !strings.Contains(html, "&lt;script&gt;") {
 		t.Fatal("template text must be HTML escaped")
 	}
 	mailer := &recordingMailer{}
@@ -176,5 +185,18 @@ func TestMailDeliverySuppression(t *testing.T) {
 				t.Fatalf("suppressed request issued token or mail")
 			}
 		})
+	}
+}
+
+func TestMailFallsBackToPlainTextWhenHTMLFails(t *testing.T) {
+	original := tokenHTMLTemplate
+	t.Cleanup(func() { tokenHTMLTemplate = original })
+	tokenHTMLTemplate = template.Must(template.New("broken").Parse("{{.Missing}}"))
+
+	mailer := &recordingMailer{}
+	svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
+	svc.sendTokenMail(context.Background(), "person@example.com", TokenKindReset, "token")
+	if len(mailer.messages) != 1 || mailer.messages[0].HTML != "" || !strings.Contains(mailer.messages[0].Text, "/reset-password#token=token") {
+		t.Fatalf("link must still be delivered as text: %#v", mailer.messages)
 	}
 }
