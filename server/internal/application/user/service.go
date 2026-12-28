@@ -100,7 +100,7 @@ func (s *Service) Signup(ctx context.Context, email, password string, name *stri
 	}
 	sessionID, csrfToken, err := s.createSession(ctx, account)
 
-	if err == nil && s.allowMail(ctx, account.Email) {
+	if err == nil && s.allowMail(ctx, account.Email, TokenKindVerification) {
 		s.sendTokenMail(ctx, account.Email, TokenKindVerification, verificationToken)
 	}
 
@@ -110,24 +110,32 @@ func (s *Service) Signup(ctx context.Context, email, password string, name *stri
 // CreateVerificationToken creates a token when an account exists.
 func (s *Service) CreateVerificationToken(ctx context.Context, email string) (string, bool, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if !s.allowMail(ctx, email) {
+	if !s.allowMail(ctx, email, TokenKindVerification) {
 		return "", false, nil
 	}
 
 	account, err := s.ports.AccountByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
+			s.mailSkipped(ctx, TokenKindVerification, MailSkipAccountNotFound)
 			return "", false, nil
 		}
+		s.mailSkipped(ctx, TokenKindVerification, MailSkipStoreUnavailable)
 		return "", false, &app.Error{Code: app.ErrInternalError, Message: "Account store is unavailable."}
 	}
 
-	if account == nil || account.EmailVerified {
+	if account == nil {
+		s.mailSkipped(ctx, TokenKindVerification, MailSkipAccountNotFound)
+		return "", false, nil
+	}
+	if account.EmailVerified {
+		s.mailSkipped(ctx, TokenKindVerification, MailSkipAlreadyVerified)
 		return "", false, nil
 	}
 
 	token := uuid.NewString()
 	if err := s.ports.CreateToken(ctx, TokenKindVerification, token, account.ID, s.now().Add(verificationTokenTTL)); err != nil {
+		s.mailSkipped(ctx, TokenKindVerification, MailSkipStoreUnavailable)
 		return "", false, err
 	}
 	s.sendTokenMail(ctx, account.Email, TokenKindVerification, token)
@@ -137,24 +145,32 @@ func (s *Service) CreateVerificationToken(ctx context.Context, email string) (st
 // CreateResetToken creates a password reset token when an account exists.
 func (s *Service) CreateResetToken(ctx context.Context, email string) (string, bool, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if !s.allowMail(ctx, email) {
+	if !s.allowMail(ctx, email, TokenKindReset) {
 		return "", false, nil
 	}
 
 	account, err := s.ports.AccountByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
+			s.mailSkipped(ctx, TokenKindReset, MailSkipAccountNotFound)
 			return "", false, nil
 		}
+		s.mailSkipped(ctx, TokenKindReset, MailSkipStoreUnavailable)
 		return "", false, &app.Error{Code: app.ErrInternalError, Message: "Account store is unavailable."}
 	}
 
 	// Google-only accounts remain passwordless; forgot-password is still generic.
-	if account == nil || len(account.PasswordHash) == 0 {
+	if account == nil {
+		s.mailSkipped(ctx, TokenKindReset, MailSkipAccountNotFound)
+		return "", false, nil
+	}
+	if len(account.PasswordHash) == 0 {
+		s.mailSkipped(ctx, TokenKindReset, MailSkipNoPassword)
 		return "", false, nil
 	}
 	token := uuid.NewString()
 	if err := s.ports.CreateToken(ctx, TokenKindReset, token, resetSubject(*account), s.now().Add(resetTokenTTL)); err != nil {
+		s.mailSkipped(ctx, TokenKindReset, MailSkipStoreUnavailable)
 		return "", false, err
 	}
 

@@ -9,7 +9,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 type resetCookieDependencies struct{ user.IPorts }
@@ -28,7 +28,7 @@ func (*resetCookieDependencies) AllowAuth(context.Context, string, int, time.Dur
 
 func TestAuthVersionPublicResetDoesNotOverwriteBrowserCookies(t *testing.T) {
 	d := &resetCookieDependencies{}
-	s := New(&Service{User: user.NewService(d, time.Hour), AuthLimiter: d}, config.Config{}, zap.NewNop())
+	s := New(&Service{User: user.NewService(d, time.Hour), AuthLimiter: d}, config.Config{}, logging.NewNop())
 	r := googleRequest(s, http.MethodPost, "/auth/password/reset", `{"token":"for-account-A","new_password":"newpassword"}`, &http.Cookie{Name: "sid", Value: "account-B-session"}, &http.Cookie{Name: "csrf_token", Value: "account-B-csrf"})
 	if r.Code != http.StatusOK {
 		t.Fatalf("reset: %d %s", r.Code, r.Body)

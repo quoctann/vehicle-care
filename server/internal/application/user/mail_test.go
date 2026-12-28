@@ -200,3 +200,94 @@ func TestMailFallsBackToPlainTextWhenHTMLFails(t *testing.T) {
 		t.Fatalf("link must still be delivered as text: %#v", mailer.messages)
 	}
 }
+
+type skipObserver struct {
+	kinds   []TokenKind
+	reasons []MailSkipReason
+}
+
+func (o *skipObserver) MailSkipped(_ context.Context, kind TokenKind, reason MailSkipReason) {
+	o.kinds, o.reasons = append(o.kinds, kind), append(o.reasons, reason)
+}
+
+func TestEveryUnsentMailIsReported(t *testing.T) {
+	withPassword := &domain.Account{PasswordHash: []byte("hash")}
+	allowed := mailLimiter{allowed: true}
+	down := errors.New("store down")
+	for _, test := range []struct {
+		name    string
+		deps    mailDependencies
+		limiter IMailLimiter
+		kind    TokenKind
+		want    MailSkipReason
+	}{
+		{"unknown reset", mailDependencies{err: ErrAccountNotFound}, allowed, TokenKindReset, MailSkipAccountNotFound},
+		{"unknown verification", mailDependencies{err: ErrAccountNotFound}, allowed, TokenKindVerification, MailSkipAccountNotFound},
+		{"nil account reset", mailDependencies{}, allowed, TokenKindReset, MailSkipAccountNotFound},
+		{"nil account verification", mailDependencies{}, allowed, TokenKindVerification, MailSkipAccountNotFound},
+		{"google only", mailDependencies{account: &domain.Account{}}, allowed, TokenKindReset, MailSkipNoPassword},
+		{"verified", mailDependencies{account: &domain.Account{EmailVerified: true}}, allowed, TokenKindVerification, MailSkipAlreadyVerified},
+		{"account store reset", mailDependencies{err: down}, allowed, TokenKindReset, MailSkipStoreUnavailable},
+		{"account store verification", mailDependencies{err: down}, allowed, TokenKindVerification, MailSkipStoreUnavailable},
+		{"token store reset", mailDependencies{account: withPassword, tokenErr: down}, allowed, TokenKindReset, MailSkipStoreUnavailable},
+		{"token store verification", mailDependencies{account: withPassword, tokenErr: down}, allowed, TokenKindVerification, MailSkipStoreUnavailable},
+		{"throttled", mailDependencies{account: withPassword}, mailLimiter{}, TokenKindReset, MailSkipRateLimited},
+		{"limiter down", mailDependencies{account: withPassword}, mailLimiter{err: down}, TokenKindVerification, MailSkipLimiterUnavailable},
+		{"no limiter", mailDependencies{account: withPassword}, nil, TokenKindReset, MailSkipNotConfigured},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			observer, mailer := &skipObserver{}, &recordingMailer{}
+			svc := NewService(&test.deps, time.Hour).WithMailDelivery(mailer, test.limiter, "https://app.test", time.Second).WithMailObserver(observer)
+			if test.kind == TokenKindReset {
+				_, _, _ = svc.CreateResetToken(context.Background(), "person@example.com")
+			} else {
+				_, _, _ = svc.CreateVerificationToken(context.Background(), "person@example.com")
+			}
+			if len(mailer.messages) != 0 || len(observer.reasons) != 1 || observer.reasons[0] != test.want || observer.kinds[0] != test.kind {
+				t.Fatalf("mails=%d kinds=%v reasons=%v, want %s", len(mailer.messages), observer.kinds, observer.reasons, test.want)
+			}
+		})
+	}
+
+	t.Run("signup throttled", func(t *testing.T) {
+		observer := &skipObserver{}
+		svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(&recordingMailer{}, mailLimiter{}, "https://app.test", time.Second).WithMailObserver(observer)
+		if _, _, _, _, err := svc.Signup(context.Background(), "person@example.com", "password123", nil); err != nil || len(observer.reasons) != 1 {
+			t.Fatalf("err=%v reasons=%v", err, observer.reasons)
+		}
+	})
+	t.Run("no sender", func(t *testing.T) {
+		observer := &skipObserver{}
+		svc := NewService(&mailDependencies{account: withPassword}, time.Hour).WithMailDelivery(nil, allowed, "https://app.test", time.Second).WithMailObserver(observer)
+		_, _, _ = svc.CreateResetToken(context.Background(), "person@example.com")
+		if len(observer.reasons) != 1 || observer.reasons[0] != MailSkipNotConfigured {
+			t.Fatalf("reasons=%v", observer.reasons)
+		}
+	})
+	if NewService(&mailDependencies{}, time.Hour).WithMailObserver(&skipObserver{}).mail != nil {
+		t.Fatal("an observer must not enable delivery")
+	}
+}
+
+type contextMailer struct {
+	err      error
+	deadline time.Time
+}
+
+func (m *contextMailer) Send(ctx context.Context, _ MailMessage) error {
+	m.err = ctx.Err()
+	m.deadline, _ = ctx.Deadline()
+	return nil
+}
+
+func TestMailSurvivesVisitorLeaving(t *testing.T) {
+	mailer := &contextMailer{}
+	svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	want, _ := ctx.Deadline()
+	cancel()
+	svc.sendTokenMail(ctx, "person@example.com", TokenKindReset, "token")
+	if mailer.err != nil || !mailer.deadline.Equal(want) {
+		t.Fatalf("err=%v deadline=%v, want live context ending at %v", mailer.err, mailer.deadline, want)
+	}
+}

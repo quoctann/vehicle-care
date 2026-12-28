@@ -45,23 +45,37 @@ var _ datasync.IPorts = (*Datasource)(nil)
 var _ httpapi.IOAuthStateStore = (*redisadapter.Store)(nil)
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", "API stopped due to a startup or server error", err.Error())
+	const stopped = "API stopped due to a startup or server error"
+
+	// Until the logger exists, stderr is the only place to report a failure.
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", stopped, err.Error())
+		os.Exit(1)
+	}
+	logger, err := logging.New(logging.Options{Level: cfg.LogLevel, Environment: cfg.Environment, File: cfg.LogFile})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", stopped, err.Error())
+		os.Exit(1)
+	}
+
+	err = run(cfg, logger)
+	if err != nil {
+		// run returns fixed messages, never raw dependency errors.
+		logger.Error(stopped, zap.Error(err))
+	}
+	_ = logger.Sync()
+	if err != nil {
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	cfg, err := config.Load()
+func run(cfg config.Config, logger *logging.Logger) error {
+	restoreStdLog, err := logger.RedirectStdLog()
 	if err != nil {
-		return err
+		return fmt.Errorf("redirect standard log")
 	}
-
-	logger, err := logging.NewWithFile(cfg.Environment, cfg.LogFile)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = logger.Sync() }()
+	defer restoreStdLog()
 
 	shutdownTelemetry, err := observability.Init(context.Background(), cfg.Observability)
 	if err != nil {
@@ -110,9 +124,11 @@ func run() error {
 		Timeout:  cfg.SMTPTimeout,
 	})
 
+	observedMailer := smtpadapter.Observe(mailer, logger)
 	userService := user.
 		NewService(source, cfg.SessionTTL).
-		WithMailDelivery(smtpadapter.Observe(mailer, logger), source, cfg.MailFrontendURL, cfg.SMTPTimeout)
+		WithMailDelivery(observedMailer, source, cfg.MailFrontendURL, cfg.SMTPTimeout).
+		WithMailObserver(observedMailer)
 
 	svc := &httpapi.Service{
 		User:        userService,
@@ -137,7 +153,7 @@ func run() error {
 	return serve(ctx, server, logger)
 }
 
-func serve(ctx context.Context, server *http.Server, logger *zap.Logger) error {
+func serve(ctx context.Context, server *http.Server, logger *logging.Logger) error {
 	errorsCh := make(chan error, 1)
 	go func() { errorsCh <- server.ListenAndServe() }()
 	logger.Info("server listening", zap.String("address", server.Addr))

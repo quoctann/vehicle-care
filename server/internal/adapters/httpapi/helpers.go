@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 	app "github.com/quoctann/vehicle-care/server/internal/application"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 func (s *Server) bind(c *gin.Context, destination any) bool {
@@ -27,7 +26,7 @@ func (s *Server) bind(c *gin.Context, destination any) bool {
 func (s *Server) writeError(c *gin.Context, err error) {
 	appErr, ok := app.AsError(err)
 	if !ok {
-		s.logger.Error("request failed", logging.ContextFields(c.Request.Context())...)
+		s.logger.TraceError(c.Request.Context(), "request failed")
 		s.writeAPIError(c, http.StatusInternalServerError, app.ErrInternalError, "Internal server error.", true)
 		return
 	}
@@ -55,7 +54,7 @@ func (s *Server) writeError(c *gin.Context, err error) {
 		status = http.StatusInternalServerError
 
 	default:
-		s.logger.Error("request failed with unknown error code", logging.ContextFields(c.Request.Context())...)
+		s.logger.TraceError(c.Request.Context(), "request failed with unknown error code")
 		status = http.StatusInternalServerError
 		code = app.ErrInternalError
 		message = "Internal server error."

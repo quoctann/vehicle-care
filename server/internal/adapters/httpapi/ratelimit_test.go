@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"net/http"
 	"strings"
 	"testing"
@@ -47,7 +47,7 @@ func (r *rateStub) AllowAuth(context.Context, string, int, time.Duration) (bool,
 
 func TestAPIRateLimit(t *testing.T) {
 	r := &rateStub{retry: 1500 * time.Millisecond}
-	s := New(&Service{APILimiter: r}, config.Config{APIRateLimitPerMinute: 600, APIRateLimitBurst: 120}, zap.NewNop())
+	s := New(&Service{APILimiter: r}, config.Config{APIRateLimitPerMinute: 600, APIRateLimitBurst: 120}, logging.NewNop())
 	for _, path := range []string{"/health/live", "/health/ready", "/auth/google/callback"} {
 		googleRequest(s, http.MethodGet, path, "")
 	}
@@ -75,12 +75,12 @@ func TestAPIRateLimit(t *testing.T) {
 }
 
 func TestRateLimitProductionMissingAndAuthRetry(t *testing.T) {
-	s := New(&Service{}, config.Config{Environment: "production"}, zap.NewNop())
+	s := New(&Service{}, config.Config{Environment: "production"}, logging.NewNop())
 	if w := googleRequest(s, http.MethodPost, "/auth/login", ""); w.Code != 503 {
 		t.Fatal("production failed open", w.Code)
 	}
 	r := &rateStub{retry: 2100 * time.Millisecond}
-	s = New(&Service{AuthLimiter: r, APILimiter: &rateStub{allowed: true}}, config.Config{}, zap.NewNop())
+	s = New(&Service{AuthLimiter: r, APILimiter: &rateStub{allowed: true}}, config.Config{}, logging.NewNop())
 	w := googleRequest(s, http.MethodPost, "/auth/login", "")
 	if w.Code != 429 || w.Header().Get("Retry-After") != "3" || r.capacity != 30 || r.refill != 30 || r.window != time.Minute || r.keys[0] != "ip:192.0.2.1" {
 		t.Fatal(w.Code, w.Header(), r)
@@ -89,7 +89,7 @@ func TestRateLimitProductionMissingAndAuthRetry(t *testing.T) {
 
 func TestRateLimitAllowsAndKeepsQuotasSeparate(t *testing.T) {
 	api, auth := &rateStub{allowed: true}, &rateStub{allowed: true}
-	s := New(&Service{APILimiter: api, AuthLimiter: auth}, config.Config{}, zap.NewNop())
+	s := New(&Service{APILimiter: api, AuthLimiter: auth}, config.Config{}, logging.NewNop())
 	w := googleRequest(s, http.MethodGet, "/auth/google/start", "")
 	if w.Code != 302 || len(api.keys) != 1 || len(auth.keys) != 1 || api.keys[0] == auth.keys[0] {
 		t.Fatal(w.Code, api, auth)
@@ -98,18 +98,18 @@ func TestRateLimitAllowsAndKeepsQuotasSeparate(t *testing.T) {
 		t.Fatal("zero config did not get defaults", api)
 	}
 	// Existing wiring only supplies AuthLimiter: Redis satisfies both ports.
-	s = New(&Service{AuthLimiter: auth}, config.Config{}, zap.NewNop())
+	s = New(&Service{AuthLimiter: auth}, config.Config{}, logging.NewNop())
 	before := len(auth.keys)
 	googleRequest(s, http.MethodGet, "/auth/google/start", "")
 	if len(auth.keys) != before+2 {
 		t.Fatal("automatic API limiter wiring missing")
 	}
-	s = New(&Service{APILimiter: api}, config.Config{Environment: "production"}, zap.NewNop())
+	s = New(&Service{APILimiter: api}, config.Config{Environment: "production"}, logging.NewNop())
 	if w := googleRequest(s, http.MethodPost, "/auth/login", ""); w.Code != 503 {
 		t.Fatal("missing production auth limiter failed open", w.Code)
 	}
 	legacy := &googleHTTPDependencies{deny: true}
-	s = New(&Service{AuthLimiter: legacy}, config.Config{}, zap.NewNop())
+	s = New(&Service{AuthLimiter: legacy}, config.Config{}, logging.NewNop())
 	if w := googleRequest(s, http.MethodPost, "/auth/login", ""); w.Code != 429 || w.Header().Get("Retry-After") != "60" {
 		t.Fatal(w.Code, w.Header())
 	}
@@ -119,7 +119,7 @@ func TestRateLimitAllowsAndKeepsQuotasSeparate(t *testing.T) {
 	}
 	// Rich denial with no supplied duration still emits a positive integer.
 	api.allowed = false
-	s = New(&Service{APILimiter: api}, config.Config{}, zap.NewNop())
+	s = New(&Service{APILimiter: api}, config.Config{}, logging.NewNop())
 	if w := googleRequest(s, http.MethodGet, "/sync/pull", ""); w.Header().Get("Retry-After") != "1" {
 		t.Fatal(w.Header())
 	}

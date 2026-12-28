@@ -15,7 +15,9 @@ The test builds and starts the real API with automatic migrations against a
 disposable database and Redis. It verifies a two-request burst followed by a
 retryable 429 with `Retry-After`, health exemptions, live OTLP metrics in
 Prometheus, a propagated trace in Tempo, and correlated JSON logs shipped through
-the checked-in Alloy configuration to Loki. A randomized unknown-path/query
+the checked-in Alloy configuration to Loki. SMTP points at a closed port, so it
+also checks that signup still succeeds and the mail failure reaches Loki at error
+level with its trace ID and without the address. A randomized unknown-path/query
 probe checks that OAuth-like code/state values do not appear in that trace,
 local JSON logs, queried metrics, or exported logs. This is a focused smoke
 check, not proof that all application telemetry is free of sensitive data.

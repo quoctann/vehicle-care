@@ -19,12 +19,3 @@ func TestContextFields(t *testing.T) {
 		t.Fatalf("fields=%v", fields)
 	}
 }
-
-func TestNewJSONStdout(t *testing.T) {
-	for _, environment := range []string{"production", "development"} {
-		logger, err := New(environment)
-		if err != nil || logger == nil {
-			t.Fatalf("logger=%v err=%v", logger, err)
-		}
-	}
-}

@@ -32,8 +32,8 @@ class HTTP:
         self.base = "http://127.0.0.1:" + str(port)
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def request(self, path, headers=None):
-        request = urllib.request.Request(self.base + path, headers=headers or {})
+    def request(self, path, headers=None, body=None):
+        request = urllib.request.Request(self.base + path, data=body, headers=headers or {})
         try:
             response = self.opener.open(request, timeout=5)
         except urllib.error.HTTPError as error:
@@ -136,6 +136,29 @@ def exercise(api, prometheus, tempo, loki, logfile):
     wait_until(logs_exported, "Alloy-collected trace-correlated logs in Loki", timeout=120)
     print("PASS: Alloy shipped redacted trace-correlated logs to Loki")
 
+    # SMTP points at a closed port: signup must still work and the failure must be
+    # findable in Loki, by level and with its trace, without exposing the address.
+    email = "mail-failure-" + secrets.token_hex(8) + "@example.test"
+    mail_trace = secrets.token_hex(16)
+    sensitive.append(email)
+    require(api.request("/auth/signup", {"traceparent": "00-" + mail_trace + "-" + span_id + "-01",
+                                         "Content-Type": "application/json"},
+                        json.dumps({"email": email, "password": secrets.token_urlsafe(24)}).encode())[0] == 201,
+            "Signup must succeed while SMTP is down.")
+
+    def mail_failure_exported():
+        params = {"query": '{service_name="vehicle-care-smoke",level="error"} | json'
+                  ' | code="mail_delivery_failed" | stage="connect" | reason="refused"',
+                  "start": str(started), "end": str(time.time_ns()), "limit": "100"}
+        data = loki.json("/loki/api/v1/query_range?" + urllib.parse.urlencode(params))
+        no_secrets(data, sensitive)
+        return bool(data) and any(mail_trace in value[1]
+                                  for stream in data.get("data", {}).get("result", [])
+                                  for value in stream.get("values", []))
+
+    wait_until(mail_failure_exported, "mail failure in Loki", timeout=120)
+    print("PASS: failed account mail visible in Loki at error level with its trace")
+
 
 def run(resources, work):
     for executable in ("docker", "go"):
@@ -203,7 +226,7 @@ def run(resources, work):
         "COOKIE_SECURE": "false", "COOKIE_DOMAIN": "", "GOOGLE_OAUTH_ENABLED": "false",
         "FRONTEND_ORIGIN": helpers.FRONTEND, "FRONTEND_REDIRECT_URL": helpers.FRONTEND,
         "TRUSTED_PROXIES": "", "MAIL_FRONTEND_URL": helpers.FRONTEND,
-        "SMTP_FROM": "noreply@example.test", "SMTP_HOST": "127.0.0.1", "SMTP_PORT": "1025",
+        "SMTP_FROM": "noreply@example.test", "SMTP_HOST": "127.0.0.1", "SMTP_PORT": "1",
         "SMTP_STARTTLS": "false", "SMTP_TIMEOUT": "5s", "SMTP_USERNAME": "", "SMTP_PASSWORD": "",
         "OTEL_ENABLED": "true", "OTEL_SERVICE_NAME": "vehicle-care-smoke",
         "OTEL_TRACE_SAMPLE_RATIO": "1",

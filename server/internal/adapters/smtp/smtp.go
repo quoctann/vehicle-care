@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"errors"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
@@ -49,11 +48,12 @@ func validAddress(value string) bool {
 	return err == nil && address.Address == value
 }
 
+// Send returns a *DeliveryError for every failure.
 func (s *Sender) Send(ctx context.Context, message user.MailMessage) error {
 	if !validAddress(s.options.From) ||
 		!validAddress(message.To) ||
 		strings.ContainsAny(message.Subject, "\r\n") {
-		return errors.New("invalid mail envelope")
+		return &DeliveryError{Stage: "envelope", Reason: "configuration"}
 	}
 	timeout := s.options.Timeout
 	if timeout <= 0 {
@@ -65,7 +65,7 @@ func (s *Sender) Send(ctx context.Context, message user.MailMessage) error {
 
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", s.options.Address)
 	if err != nil {
-		return errors.New("mail transport unavailable")
+		return deliveryError(ctx, "connect", err)
 	}
 	defer conn.Close()
 
@@ -78,7 +78,7 @@ func (s *Sender) Send(ctx context.Context, message user.MailMessage) error {
 
 	client, err := smtp.NewClient(conn, s.options.Host)
 	if err != nil {
-		return errors.New("mail transport unavailable")
+		return deliveryError(ctx, "greeting", err)
 	}
 	defer client.Close()
 
@@ -87,44 +87,44 @@ func (s *Sender) Send(ctx context.Context, message user.MailMessage) error {
 			ServerName: s.options.Host,
 			MinVersion: tls.VersionTLS12,
 		}); err != nil {
-			return errors.New("mail TLS unavailable")
+			return deliveryError(ctx, "starttls", err)
 		}
 	}
 
 	if s.options.Username != "" {
 		// Credentials are never sent without TLS, including localhost.
 		if !s.options.StartTLS {
-			return errors.New("mail authentication requires TLS")
+			return &DeliveryError{Stage: "auth", Reason: "configuration"}
 		}
 		if err = client.Auth(smtp.PlainAuth("", s.options.Username, s.options.Password, s.options.Host)); err != nil {
-			return errors.New("mail authentication failed")
+			return deliveryError(ctx, "auth", err)
 		}
 	}
 
 	if err = client.Mail(s.options.From); err != nil {
-		return errors.New("mail envelope rejected")
+		return deliveryError(ctx, "mail_from", err)
 	}
 
 	if err = client.Rcpt(message.To); err != nil {
-		return errors.New("mail recipient rejected")
+		return deliveryError(ctx, "rcpt_to", err)
 	}
 
 	writer, err := client.Data()
 	if err != nil {
-		return errors.New("mail delivery failed")
+		return deliveryError(ctx, "data", err)
 	}
 
 	body, err := encodeMessage(s.options.From, s.options.FromName, message, time.Now())
 	if err != nil {
-		return errors.New("mail encoding failed")
+		return deliveryError(ctx, "encode", err)
 	}
 
 	if _, err = writer.Write(body); err != nil {
-		return errors.New("mail delivery failed")
+		return deliveryError(ctx, "data", err)
 	}
 
 	if err = writer.Close(); err != nil {
-		return errors.New("mail delivery failed")
+		return deliveryError(ctx, "data", err)
 	}
 
 	// SMTP acceptance is the success boundary; a QUIT failure cannot undo it.

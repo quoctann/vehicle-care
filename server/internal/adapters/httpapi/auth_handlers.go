@@ -76,7 +76,7 @@ func (s *Server) resendVerification(c *gin.Context) {
 	}
 
 	// Recovery endpoints deliberately disclose neither account existence nor
-	// delivery/store failures. Never log token-bearing transport errors.
+	// delivery/store failures. The mail observer already logged the outcome.
 	_, _, _ = s.userService.CreateVerificationToken(ctx, request.Email)
 	<-ctx.Done()
 

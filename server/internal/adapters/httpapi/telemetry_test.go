@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
@@ -38,8 +39,8 @@ func TestTelemetryPrivacyPropagationAndRecovery(t *testing.T) {
 		otel.SetMeterProvider(oldMP)
 		otel.SetTextMapPropagator(oldProp)
 	})
-	core, logs := observer.New(zap.InfoLevel)
-	s := &Server{logger: zap.New(core)}
+	core, logs := observer.New(zap.DebugLevel)
+	s := &Server{logger: logging.FromZap(zap.New(core))}
 	r := gin.New()
 	r.Use(s.requestID(), s.telemetry(), s.accessLog(), s.recovery())
 	r.GET("/auth/google/callback", func(c *gin.Context) { c.Status(400) })

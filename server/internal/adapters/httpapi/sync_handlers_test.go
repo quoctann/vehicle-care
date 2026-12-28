@@ -14,7 +14,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 const (
@@ -131,7 +131,7 @@ func TestSyncAccountBindingHTTP(t *testing.T) {
 			}
 			t.Run(endpoint+"/"+test.name, func(t *testing.T) {
 				users, data := &syncUserDependencies{}, &syncDataDependencies{}
-				server := New(&Service{User: user.NewService(users, time.Hour), DataSync: datasync.NewService(data, 100, 100)}, config.Config{SessionTTL: time.Hour}, zap.NewNop())
+				server := New(&Service{User: user.NewService(users, time.Hour), DataSync: datasync.NewService(data, 100, 100)}, config.Config{SessionTTL: time.Hour}, logging.NewNop())
 				response := syncHTTPRequest(server.Handler(), endpoint, test.expected, test.sid, test.cookie, test.header)
 				if response.Code != test.status {
 					t.Errorf("status=%d want=%d body=%s", response.Code, test.status, response.Body)

@@ -11,7 +11,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 const (
@@ -30,7 +30,7 @@ type IPinger interface {
 // Server owns the HTTP adapter and its transport configuration.
 type Server struct {
 	cfg     config.Config
-	logger  *zap.Logger
+	logger  *logging.Logger
 	router  *gin.Engine
 	pingers []IPinger
 
@@ -50,7 +50,7 @@ type Service struct {
 	APILimiter  RateLimiter
 }
 
-func New(svc *Service, cfg config.Config, logger *zap.Logger, pingers ...IPinger) *Server {
+func New(svc *Service, cfg config.Config, logger *logging.Logger, pingers ...IPinger) *Server {
 	if cfg.Environment == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}

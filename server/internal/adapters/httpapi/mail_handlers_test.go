@@ -13,7 +13,6 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
-	"go.uber.org/zap"
 )
 
 type mailHTTPDependencies struct {
@@ -64,7 +63,7 @@ func TestMailRecoveryResponsesAreGeneric(t *testing.T) {
 					d.storeErr = errors.New("unavailable")
 				}
 				svc := user.NewService(d, time.Hour).WithMailDelivery(failingHTTPMailer{}, d, "https://app.test", time.Second)
-				server := New(&Service{User: svc, AuthLimiter: d}, config.Config{SMTPTimeout: time.Millisecond}, zap.NewNop())
+				server := New(&Service{User: svc, AuthLimiter: d}, config.Config{SMTPTimeout: time.Millisecond}, logging.NewNop())
 				response := mailRequest(server, http.MethodPost, path, `{"email":"person@example.com"}`)
 				if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "{}" {
 					t.Fatalf("non-generic recovery response: %d %s", response.Code, response.Body.String())
@@ -95,7 +94,7 @@ func TestRecoveryTimingBudget(t *testing.T) {
 			}
 			sender := slowHTTPMailer{done: make(chan struct{})}
 			svc := user.NewService(d, time.Hour).WithMailDelivery(sender, d, "https://app.test", time.Second)
-			server := New(&Service{User: svc, AuthLimiter: d}, config.Config{SMTPTimeout: budget}, zap.NewNop())
+			server := New(&Service{User: svc, AuthLimiter: d}, config.Config{SMTPTimeout: budget}, logging.NewNop())
 			start := time.Now()
 			response := mailRequest(server, http.MethodPost, path, `{"email":"person@example.com"}`)
 			elapsed := time.Since(start)
@@ -116,7 +115,7 @@ func TestRecoveryTimingBudget(t *testing.T) {
 func TestRecoveryBudgetEndsOnClientCancellation(t *testing.T) {
 	d := &mailHTTPDependencies{lookedUp: make(chan struct{})}
 	svc := user.NewService(d, time.Hour)
-	server := New(&Service{User: svc}, config.Config{SMTPTimeout: time.Second}, zap.NewNop())
+	server := New(&Service{User: svc}, config.Config{SMTPTimeout: time.Second}, logging.NewNop())
 	ctx, cancel := context.WithCancel(context.Background())
 	request := httptest.NewRequest(http.MethodPost, "/auth/password/forgot", strings.NewReader(`{"email":"person@example.com"}`)).WithContext(ctx)
 	request.Header.Set("Content-Type", "application/json")
@@ -132,7 +131,7 @@ func TestRecoveryBudgetEndsOnClientCancellation(t *testing.T) {
 }
 
 func TestEmailVerificationRequiresExplicitPost(t *testing.T) {
-	server := New(&Service{}, config.Config{}, zap.NewNop())
+	server := New(&Service{}, config.Config{}, logging.NewNop())
 	response := mailRequest(server, http.MethodGet, "/auth/verify-email?token=secret", "")
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("GET must not consume verification token: %d", response.Code)

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 func TestServeReturnsListenerFailure(t *testing.T) {
@@ -19,7 +19,7 @@ func TestServeReturnsListenerFailure(t *testing.T) {
 	defer listener.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := serve(ctx, &http.Server{Addr: listener.Addr().String()}, zap.NewNop()); err == nil {
+	if err := serve(ctx, &http.Server{Addr: listener.Addr().String()}, logging.NewNop()); err == nil {
 		t.Fatal("listener failure ignored")
 	}
 }
@@ -27,7 +27,7 @@ func TestServeReturnsListenerFailure(t *testing.T) {
 func TestServeHandlesPreCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := serve(ctx, &http.Server{Addr: "127.0.0.1:0"}, zap.NewNop()); err != nil {
+	if err := serve(ctx, &http.Server{Addr: "127.0.0.1:0"}, logging.NewNop()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -55,7 +55,7 @@ func TestServeDrainsActiveRequest(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, server, zap.NewNop()) }()
+	go func() { done <- serve(ctx, server, logging.NewNop()) }()
 	response := make(chan error, 1)
 	go requestWhenListening(ctx, "http://"+address, response)
 	select {

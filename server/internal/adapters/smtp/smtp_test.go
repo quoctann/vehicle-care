@@ -3,6 +3,7 @@ package smtp
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -210,8 +211,11 @@ func TestSMTPFailurePaths(t *testing.T) {
 				options.Username = "user"
 				options.Password = "password"
 			}
-			if err := New(options).Send(context.Background(), user.MailMessage{To: "person@example.com", Subject: "test"}); err == nil {
-				t.Fatal("expected SMTP failure")
+			err = New(options).Send(context.Background(), user.MailMessage{To: "person@example.com", Subject: "test"})
+			stage := map[string]string{"greeting": "greeting", "tls": "starttls", "unsafe auth": "auth", "auth": "starttls", "MAIL": "mail_from", "RCPT": "rcpt_to", "DATA": "data", "body": "data"}[failure]
+			var delivery *DeliveryError
+			if !errors.As(err, &delivery) || delivery.Stage != stage {
+				t.Fatalf("err=%v, want stage %s", err, stage)
 			}
 		})
 	}

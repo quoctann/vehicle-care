@@ -101,7 +101,7 @@ func (s *Server) recovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				s.logger.Error("request panic", logging.ContextFields(c.Request.Context())...)
+				s.logger.TraceError(c.Request.Context(), "request panic")
 				s.writeAPIError(c, http.StatusInternalServerError, app.ErrInternalError, "Internal server error.", true)
 				c.Abort()
 			}
@@ -110,17 +110,26 @@ func (s *Server) recovery() gin.HandlerFunc {
 	}
 }
 
+// accessLog reports server errors at error level, so they can be alerted on by
+// level alone, and successful health probes at debug to keep Loki readable.
 func (s *Server) accessLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		started := time.Now()
 		c.Next()
-		fields := append(logging.ContextFields(c.Request.Context()),
+		status, route := c.Writer.Status(), telemetryRoute(c)
+		write := s.logger.TraceInfo
+		switch {
+		case status >= http.StatusInternalServerError:
+			write = s.logger.TraceError
+		case route == "/health/live" || route == "/health/ready":
+			write = s.logger.TraceDebug
+		}
+		write(c.Request.Context(), "http request",
 			zap.String("method", boundedMethod(c.Request.Method)),
-			zap.String("route", telemetryRoute(c)),
-			zap.Int("status", c.Writer.Status()),
+			zap.String("route", route),
+			zap.Int("status", status),
 			zap.Duration("latency", time.Since(started)),
 		)
-		s.logger.Info("http request", fields...)
 	}
 }
 

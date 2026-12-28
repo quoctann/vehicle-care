@@ -12,7 +12,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 type accountDependencies struct {
@@ -95,7 +95,7 @@ func TestAccountTimezoneHTTP(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			deps := &accountDependencies{}
-			server := New(&Service{User: user.NewService(deps, time.Hour)}, config.Config{SessionTTL: time.Hour}, zap.NewNop())
+			server := New(&Service{User: user.NewService(deps, time.Hour)}, config.Config{SessionTTL: time.Hour}, logging.NewNop())
 			response := timezoneRequest(server.Handler(), test.body, test.sid, test.cookie, test.header)
 			if response.Code != test.status {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body)

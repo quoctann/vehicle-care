@@ -10,6 +10,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 const (
@@ -83,6 +84,9 @@ type Config struct {
 	Database      Database
 	Observability Observability
 	LogFile       string `env:"LOG_FILE"`
+	// LogLevel is debug, info, warn or error. Empty selects info in production
+	// and debug elsewhere. Startup rejects any other value.
+	LogLevel string `env:"LOG_LEVEL"`
 
 	RedisAddr         string        `env:"REDIS_ADDR" envDefault:"localhost:6379"`
 	RedisPassword     string        `env:"REDIS_PASSWORD"`
@@ -141,6 +145,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if err := cfg.ValidateRateLimit(); err != nil {
+		return Config{}, err
+	}
+	if _, err := logging.ParseLevel(cfg.LogLevel, cfg.Environment); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.Observability.Validate(); err != nil {

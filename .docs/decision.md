@@ -344,6 +344,14 @@ không phải email. Mỗi account tối đa một danh tính Google.
 - Mail tiếng Việt, plain-text + HTML mã hóa quoted-printable, có `Date`, `Message-ID`
   theo domain của `SMTP_FROM` và tên người gửi `Xế iu`. Logo tải từ `MAIL_FRONTEND_URL`.
   Lỗi dựng HTML vẫn gửi bản plain-text và ghi log `mail_html_missing`.
+- Response luôn generic, nên **log là nơi duy nhất thấy mail không đi**. Mỗi yêu cầu có
+  một kết quả theo `code`: `mail_accepted` (provider đã nhận, chưa chắc tới inbox),
+  `mail_delivery_failed` (error; kèm `stage`, `reason`, `smtp_code`,
+  `smtp_enhanced_code`) hoặc `mail_skipped` (kèm `reason`: `rate_limited`,
+  `limiter_unavailable`, `store_unavailable`, `not_configured`, `account_not_found`,
+  `already_verified`, `no_password`). Chỉ ghi từ cố định và mã số, không ghi câu trả lời
+  của provider vì thường chứa địa chỉ người nhận.
+- Người dùng đóng trang không hủy mail đang gửi; deadline của request vẫn áp dụng.
 - Gửi đồng bộ với timeout hữu hạn; chưa có durable queue/worker hoặc retry tự động.
   SMTP timeout có thể xảy ra sau khi provider nhận mail, không tự gửi lại mù. Link
   mới thay link cũ ngay khi tạo token, kể cả delivery sau đó thất bại. Recovery là
@@ -606,7 +614,8 @@ Grafana `http://localhost:3000` (development-only admin/admin), dashboard **Vehi
 Care API** được provision sẵn. Explore → Tempo
 để tìm service; Prometheus để xem HTTP request count/duration; Loki query
 `{service_name="vehicle-care-api"} | json`. JSON logs có `request_id`, `trace_id`,
-`span_id`; trace ID là metadata, không indexed stream label. Alloy chỉ đọc
+`span_id`; trace ID là metadata, không indexed stream label. Mail lỗi:
+`{service_name="vehicle-care-api"} | json | code="mail_delivery_failed"`. Alloy chỉ đọc
 `server/.logs/api.json`, không mount Docker socket hoặc toàn bộ host logs. Nếu đổi
 `OTEL_SERVICE_NAME`/`APP_ENV`, export cùng giá trị cho cả Make/Compose và API;
 dashboard mặc định lọc log `vehicle-care-api` cần đổi theo tên service mới.
@@ -615,6 +624,13 @@ dashboard mặc định lọc log `vehicle-care-api` cần đổi theo tên serv
 Production dùng LGTM/Alloy được vận hành riêng, không dùng all-in-one dev image.
 Collect JSON stdout bằng agent hiện có; `LOG_FILE` chỉ tiện local và không có
 rotation nội bộ, cần retention/logrotate hoặc tắt file output khi chạy lâu.
+Logger ở `platform/logging`: có request context thì dùng `TraceDebug/TraceInfo/TraceWarn/
+TraceError(ctx, ...)` để tự gắn `request_id`, `trace_id`, `span_id`; `Debug/Info/Warn/
+Error` chỉ cho vòng đời process. `LOG_LEVEL` nhận `debug|info|warn|error`, giá trị khác
+fail startup; để trống là `info` ở production, `debug` ở nơi khác. HTTP 5xx ghi mức
+`error`, health thành công mức `debug`. Log không sampling nên lỗi lặp không bị mất.
+`trace_id` chỉ có khi `OTEL_ENABLED=true` hoặc client gửi `traceparent`; production dùng
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy.observability.svc:4318`.
 Metrics dùng route template/unmatched và label hữu hạn; không account/IP/request ID.
 Traces/log HTTP không thu query OAuth, raw URL/body/cookie, Redis keys/arguments,
 SQL/parameters hoặc raw dependency error. Chỉ request ID/path template/status và

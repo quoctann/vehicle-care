@@ -11,7 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"go.uber.org/zap"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 // countingLimiter allows each key up to its capacity and never refills.
@@ -51,7 +51,7 @@ func TestClientIPTrustsForwardingHeadersOnlyFromProxies(t *testing.T) {
 		{"unparsable peer", "pipe", nil, "invalid IP"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s := New(&Service{}, proxiedConfig(), zap.NewNop())
+			s := New(&Service{}, proxiedConfig(), logging.NewNop())
 			var got string
 			s.router.GET("/probe", func(c *gin.Context) { got = s.clientIP(c).String() })
 			req := httptest.NewRequest(http.MethodGet, "/probe", nil)
@@ -97,7 +97,7 @@ func TestAuthRateLimitCannotBeEvadedByAddress(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			limiter := countingLimiter{}
-			s := New(&Service{AuthLimiter: limiter, APILimiter: limiter}, proxiedConfig(), zap.NewNop())
+			s := New(&Service{AuthLimiter: limiter, APILimiter: limiter}, proxiedConfig(), logging.NewNop())
 			if got := throttled(s, 40, test.peer, test.visitor, empty); got != test.want {
 				t.Fatalf("throttled %d of 40, want %d", got, test.want)
 			}
@@ -129,7 +129,7 @@ func TestLoginRateLimitPerEmailAcrossAddresses(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
-	w := googleRequest(New(&Service{}, config.Config{}, zap.NewNop()), http.MethodGet, "/health/live", "")
+	w := googleRequest(New(&Service{}, config.Config{}, logging.NewNop()), http.MethodGet, "/health/live", "")
 	for name, want := range map[string]string{
 		"X-Content-Type-Options":    "nosniff",
 		"X-Frame-Options":           "DENY",
