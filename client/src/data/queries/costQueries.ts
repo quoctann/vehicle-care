@@ -1,6 +1,8 @@
 import { toCalendarDateInTimezone } from '@/domain/datetime';
-import type { IanaTimezone } from '@/domain/types';
+import type { FuelLog, IanaTimezone, ServiceLog } from '@/domain/types';
 import { db } from '../db';
+import { listOdometerReadings } from './odometerQueries';
+import { getVehicle } from './vehicleQueries';
 
 export type MonthlyCost = {
   month: string;
@@ -13,26 +15,28 @@ function monthKey(instant: string, timezone: IanaTimezone): string {
   return toCalendarDateInTimezone(instant, timezone).slice(0, 7); // "YYYY-MM"
 }
 
+/** Fuel và Service chưa xóa của xe; rỗng nếu xe không thuộc account. */
+async function listCostLogs(
+  accountId: string,
+  vehicleId: string,
+): Promise<{ fuelLogs: FuelLog[]; serviceLogs: ServiceLog[] }> {
+  if (!(await getVehicle(accountId, vehicleId))) return { fuelLogs: [], serviceLogs: [] };
+  const isLive = (log: FuelLog | ServiceLog) =>
+    log.accountId === accountId && log.deletedAt == null;
+  const [fuelLogs, serviceLogs] = await Promise.all([
+    db.fuelLogs.where('vehicleId').equals(vehicleId).and(isLive).toArray(),
+    db.serviceLogs.where('vehicleId').equals(vehicleId).and(isLive).toArray(),
+  ]);
+  return { fuelLogs, serviceLogs };
+}
+
 /** Tổng chi phí Fuel/Service theo từng tháng (theo timezone account), sắp tăng dần. */
 export async function getMonthlyCosts(
   accountId: string,
   vehicleId: string,
   accountTimezone: IanaTimezone,
 ): Promise<MonthlyCost[]> {
-  const vehicle = await db.vehicles.get(vehicleId);
-  if (!vehicle || vehicle.accountId !== accountId || vehicle.deletedAt != null) return [];
-  const [fuelLogs, serviceLogs] = await Promise.all([
-    db.fuelLogs
-      .where('vehicleId')
-      .equals(vehicleId)
-      .and((log) => log.accountId === accountId && log.deletedAt == null)
-      .toArray(),
-    db.serviceLogs
-      .where('vehicleId')
-      .equals(vehicleId)
-      .and((log) => log.accountId === accountId && log.deletedAt == null)
-      .toArray(),
-  ]);
+  const { fuelLogs, serviceLogs } = await listCostLogs(accountId, vehicleId);
 
   const byMonth = new Map<string, MonthlyCost>();
   function ensure(month: string): MonthlyCost {
@@ -61,47 +65,34 @@ export async function getMonthlyCosts(
 }
 
 /**
- * Chi phí trung bình / km trong N tháng gần nhất — ước tính tham khảo, dùng cutoff
- * theo UTC, không phải cùng cửa sổ tháng lịch theo timezone ở bảng chi phí tháng.
+ * Chi phí trung bình / km trong N tháng gần nhất: tổng chi phí chia cho khoảng cách
+ * giữa mốc KM lớn nhất và nhỏ nhất, tính cả KM ghi kèm lần bảo dưỡng. Chỉ là ước tính
+ * tham khảo, dùng cutoff theo UTC, không phải cùng cửa sổ tháng lịch theo timezone ở
+ * bảng chi phí tháng.
  */
 export async function getCostPerKm(
   accountId: string,
   vehicleId: string,
   monthsBack = 3,
 ): Promise<number | null> {
-  const vehicle = await db.vehicles.get(vehicleId);
-  if (!vehicle || vehicle.accountId !== accountId || vehicle.deletedAt != null) return null;
   const cutoff = new Date();
   cutoff.setUTCMonth(cutoff.getUTCMonth() - monthsBack);
-  const cutoffIso = cutoff.toISOString();
+  // So theo thời điểm: chuỗi từ server có thể mang offset khác "Z".
+  const isRecent = (instant: string) => Date.parse(instant) >= cutoff.getTime();
 
-  const [fuelLogs, serviceLogs, odometerLogs] = await Promise.all([
-    db.fuelLogs
-      .where('vehicleId')
-      .equals(vehicleId)
-      .and((log) => log.accountId === accountId && log.deletedAt == null)
-      .toArray(),
-    db.serviceLogs
-      .where('vehicleId')
-      .equals(vehicleId)
-      .and((log) => log.accountId === accountId && log.deletedAt == null)
-      .toArray(),
-    db.odometerLogs
-      .where('vehicleId')
-      .equals(vehicleId)
-      .and((log) => log.accountId === accountId)
-      .toArray(),
+  const [{ fuelLogs, serviceLogs }, readings] = await Promise.all([
+    listCostLogs(accountId, vehicleId),
+    listOdometerReadings(accountId, vehicleId),
   ]);
 
-  const totalCost =
-    fuelLogs.filter((f) => f.recordedAt >= cutoffIso).reduce((sum, f) => sum + (f.cost ?? 0), 0) +
-    serviceLogs.filter((s) => s.servicedAt >= cutoffIso).reduce((sum, s) => sum + (s.cost ?? 0), 0);
-
-  const inWindow = odometerLogs.filter((o) => o.recordedAt >= cutoffIso);
-  if (inWindow.length < 2) return null;
-  const kmValues = inWindow.map((o) => o.odometerKm);
-  const kmDriven = Math.max(...kmValues) - Math.min(...kmValues);
+  const recentKm = readings.filter((r) => isRecent(r.recordedAt)).map((r) => r.odometerKm);
+  if (recentKm.length < 2) return null;
+  const kmDriven = Math.max(...recentKm) - Math.min(...recentKm);
   if (kmDriven <= 0) return null;
 
-  return totalCost / kmDriven;
+  const recentCosts = [
+    ...fuelLogs.filter((log) => isRecent(log.recordedAt)),
+    ...serviceLogs.filter((log) => isRecent(log.servicedAt)),
+  ];
+  return recentCosts.reduce((sum, log) => sum + (log.cost ?? 0), 0) / kmDriven;
 }

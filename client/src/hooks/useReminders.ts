@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { getCurrentOdometer, listReminderStatusesForVehicle } from '@/data/queries/reminderQueries';
+import { getCurrentOdometer } from '@/data/queries/odometerQueries';
+import { listReminderStatusesForVehicle } from '@/data/queries/reminderQueries';
 import type { IanaTimezone } from '@/domain/types';
 
 export function useReminderStatuses(

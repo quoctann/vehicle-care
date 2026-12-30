@@ -13,6 +13,7 @@ import { listOutboxForAccount, repairBlockedMutation } from '@/data/outbox';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useOutboxState } from '@/hooks/useOutboxPendingCount';
 import { formatTime } from '@/lib/formatters';
+import { getUserError } from '@/lib/userError';
 import { requestAppUpdate } from '@/pwa/appUpdate';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useSyncStore } from '@/stores/useSyncStore';
@@ -103,7 +104,10 @@ export function SyncStatusBadge() {
       useSyncStore.getState().setPending();
       setRecoveryOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('common.unknownError'));
+      // The editor shows raw JSON, so naming the raw field is what helps here.
+      toast.error(t('sync.repairFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
   }
 
@@ -121,7 +125,7 @@ export function SyncStatusBadge() {
       await restoreFromServer(accountId);
       setRecoveryOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('common.unknownError'));
+      toast.error(getUserError(error, t));
     }
   }
 

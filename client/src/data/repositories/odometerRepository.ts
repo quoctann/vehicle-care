@@ -20,7 +20,7 @@ export async function addOdometerLog(input: {
 }): Promise<OdometerLog> {
   if (!isValidNote(input.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
   const validation = validateOdometerReading(input.odometerKm, null);
-  if (!validation.valid) throw new Error(`Odometer không hợp lệ: ${validation.error}`);
+  if (!validation.valid) throw new Error(`Invalid odometer reading: ${validation.error}`);
   if (input.recordedAt && Number.isNaN(Date.parse(input.recordedAt)))
     throw new Error('Recorded time is invalid.');
 

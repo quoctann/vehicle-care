@@ -1,15 +1,16 @@
 import { db } from '@/data/db';
 import { createReminderConfig } from '@/data/repositories/reminderRepository';
 import {
-    addServiceLog,
-    deleteServiceLog,
-    updateServiceLog,
+  addServiceLog,
+  deleteServiceLog,
+  updateServiceLog,
 } from '@/data/repositories/serviceRepository';
 import { clearAllTables } from '@/data/testUtils';
 import type { OdometerLog, ServiceLog } from '@/domain/types';
 import { liveQuery } from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getCurrentOdometer, listReminderStatusesForVehicle } from './reminderQueries';
+import { getCurrentOdometer } from './odometerQueries';
+import { listReminderStatusesForVehicle } from './reminderQueries';
 
 afterEach(clearAllTables);
 

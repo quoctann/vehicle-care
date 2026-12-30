@@ -18,14 +18,14 @@ async function assertNoActiveDuplicate(
   const activeDuplicate = existing.find((r) => r.deletedAt == null && r.id !== excludeId);
   if (activeDuplicate) {
     throw new Error(
-      `Reminder cho part type này đã tồn tại trên xe (id=${activeDuplicate.id}) — hãy sửa thay vì tạo mới.`,
+      `An active reminder already exists for this vehicle and part type: ${activeDuplicate.id}`,
     );
   }
 }
 
 function assertValidInterval(intervalKm: number | null, intervalDays: number | null): void {
   const validation = validateReminderInterval(intervalKm, intervalDays);
-  if (!validation.valid) throw new Error(`Interval không hợp lệ: ${validation.error}`);
+  if (!validation.valid) throw new Error(`Invalid reminder interval: ${validation.error}`);
 }
 
 export async function createReminderConfig(input: {

@@ -1,5 +1,4 @@
 import { DUE_SOON_REMAINING_RATIO } from '@/domain/constants';
-import { deriveCurrentOdometer, type OdometerReading } from '@/domain/odometer';
 import { calculateReminderStatus } from '@/domain/reminder';
 import type {
   IanaTimezone,
@@ -9,6 +8,7 @@ import type {
   ReminderConfig,
 } from '@/domain/types';
 import { db } from '../db';
+import { getCurrentOdometer } from './odometerQueries';
 import { listPartTypes } from './partTypeQueries';
 
 export type ReminderWithStatus = {
@@ -16,34 +16,6 @@ export type ReminderWithStatus = {
   partType: PartType;
   result: ReminderCalculationResult;
 };
-
-export async function getCurrentOdometer(
-  accountId: string,
-  vehicleId: string,
-): Promise<number | null> {
-  const vehicle = await db.vehicles.get(vehicleId);
-  if (!vehicle || vehicle.accountId !== accountId || vehicle.deletedAt != null) return null;
-  const [logs, services] = await Promise.all([
-    db.odometerLogs.where('vehicleId').equals(vehicleId).toArray(),
-    db.serviceLogs.where('vehicleId').equals(vehicleId).toArray(),
-  ]);
-  const serviceReadings: OdometerReading[] = services.flatMap((log) =>
-    log.accountId === accountId && log.deletedAt == null && log.odometerKmSnapshot != null
-      ? [
-          {
-            odometerKm: log.odometerKmSnapshot,
-            recordedAt: log.servicedAt,
-            createdAtClient: log.createdAtClient,
-            serverSyncedAt: log.serverSyncedAt,
-          },
-        ]
-      : [],
-  );
-  return deriveCurrentOdometer([
-    ...logs.filter((log) => log.accountId === accountId),
-    ...serviceReadings,
-  ]);
-}
 
 /**
  * Danh sách reminder ĐANG HOẠT ĐỘNG (enabled, chưa tombstone) của 1 xe, kèm kết

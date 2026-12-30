@@ -172,7 +172,9 @@ reminder tính sẵn thành bảng nghiệp vụ thứ hai.
   không atomic cả cặp. Sửa/xóa Fuel/thời gian Fuel không đổi Odometer đã liên kết.
 - Service KM snapshot không tự tạo Odometer. Không update ReminderConfig để reset;
   derive từ Service chưa xóa mới nhất. Xóa log mới nhất có thể lộ lại mốc cũ hơn.
-- Odometer hiện tại lấy `recordedAt` mới nhất; bằng nhau so `serverSyncedAt` (giữ phần
+- **Mốc KM** của xe gồm mọi OdometerLog và KM snapshot của Service chưa xóa, lấy từ một
+  hàm chung `listOdometerReadings`. KM hiện tại và cost/KM cùng dùng nguồn này.
+- Odometer hiện tại là mốc KM có thời điểm (`recordedAt`/`servicedAt`) mới nhất; bằng nhau so `serverSyncedAt` (giữ phần
   micro/nanosecond), ưu tiên log đã sync, rồi `createdAtClient`, cuối cùng vị trí input
   ổn định. Chưa phải total order độc lập input. KM thấp hơn được phép với cảnh báo;
   chưa có correction/delete Odometer.
@@ -186,8 +188,10 @@ reminder tính sẵn thành bảng nghiệp vụ thứ hai.
   reminder. Reminder disabled được lọc ở query/UI. Hook refresh mỗi phút/visibility;
   domain nhận `now` để test deterministic.
 - History/chi phí bỏ Fuel/Service tombstone. Nhóm tháng theo timezone account;
-  cost/KM dùng `max(KM)-min(KM)` trong cửa sổ gần đây, chỉ tham khảo, không phải
-  quãng đường thực đo hoặc fuel efficiency.
+  cost/KM = tổng cost Fuel + Service chia `max(KM)-min(KM)` của các mốc KM, cùng trong
+  3 tháng gần nhất (cutoff UTC, so theo thời điểm). Dưới hai mốc hoặc KM không tăng →
+  không có kết quả. Chỉ tham khảo, không phải quãng đường thực đo hoặc fuel efficiency;
+  một mốc KM gõ nhầm (kể cả ở lần bảo dưỡng) làm lệch kết quả.
 
 ### Timezone cố định theo account
 
@@ -497,6 +501,10 @@ không gợi ý khôi phục từ server (sẽ xóa local rồi dừng ở cùng
 đúng một lần mỗi lần mở app, kể cả restore dở dang, để bản đã cập nhật tự đi tiếp.
 Bản client phát hành trước quy tắc này vẫn bỏ qua entity lạ; vì vậy khi thêm entity hoặc
 field, bản mới phải nâng Dexie version và đặt lại `lastSeenSeq = 0` để pull lại.
+
+Lỗi trong repository/sync là chuỗi tiếng Anh cho dev; thông báo cho người dùng dịch
+qua i18n (`getUserError` cho lỗi API). Chuỗi gốc chỉ còn hiện làm chi tiết chẩn đoán ở
+tooltip trạng thái sync và ở phần sửa mutation blocked.
 
 ## 7. Recovery
 

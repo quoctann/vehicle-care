@@ -36,7 +36,7 @@ export async function addFuelLog(input: {
   assertValidFuelFields(input);
   if (input.odometerKm != null) {
     const validation = validateOdometerReading(input.odometerKm, null);
-    if (!validation.valid) throw new Error(`Odometer không hợp lệ: ${validation.error}`);
+    if (!validation.valid) throw new Error(`Invalid odometer reading: ${validation.error}`);
   }
 
   const now = new Date().toISOString();

@@ -398,6 +398,7 @@ export const vi = {
       blockedReason: 'Thay đổi này bị server từ chối.',
       repairPayload: 'Payload đã sửa',
       repair: 'Sửa và tiếp tục',
+      repairFailed: 'Chưa thể lưu bản sửa. Hãy kiểm tra lại nội dung.',
       restoreFromServer: 'Khôi phục từ server',
       restoreConfirm:
         'Các thay đổi local chưa đồng bộ sẽ bị xóa và dữ liệu sẽ được tải lại từ server. Tiếp tục?',
