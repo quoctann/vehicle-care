@@ -45,6 +45,11 @@ describe('closed sync vocabulary wire values', () => {
     expect(Object.values(OutboxFailureKind)).toEqual(['retryable', 'terminal']);
     expect(Object.values(BootstrapState)).toEqual(['empty', 'bootstrapping', 'ready']);
     expect(Object.values(WorkspaceOperation)).toEqual(['idle', 'restoring', 'restore_failed']);
-    expect(Object.values(SyncFailureKind)).toEqual(['retryable', 'blocked', 'terminal']);
+    expect(Object.values(SyncFailureKind)).toEqual([
+      'retryable',
+      'blocked',
+      'terminal',
+      'update_required',
+    ]);
   });
 });
