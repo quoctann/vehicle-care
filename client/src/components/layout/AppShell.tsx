@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { SwitchVehicleSheet } from '@/components/sheets/SwitchVehicleSheet';
 import { useVehicle, useVehicles } from '@/hooks/useVehicles';
 import { setLastVehicleId, useLastVehicleId } from '@/lib/lastVehicle';
+import { logEntryPage } from '@/routes/lazyPages';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { BottomTabBar } from './BottomTabBar';
 import { SidebarNav } from './SidebarNav';
@@ -32,6 +33,10 @@ export function AppShell() {
   const isOnboarding = location.pathname.startsWith('/onboarding/');
   const isHome = location.pathname.endsWith('/home');
   const { meta: syncMeta } = useSyncMeta(accountId);
+
+  // Fetch the form's code once the shell is up, so it opens at once and a tab that
+  // outlives a deployment does not need a chunk the server no longer has.
+  useEffect(() => void logEntryPage.preload(), []);
 
   useEffect(() => {
     if (accountId && routeVehicleId && vehicle) setLastVehicleId(accountId, routeVehicleId);

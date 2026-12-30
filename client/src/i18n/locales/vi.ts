@@ -20,6 +20,9 @@ export const vi = {
       updateConfirm:
         'Cập nhật sẽ tải lại trang và có thể làm mất dữ liệu chưa lưu. Bạn có muốn tiếp tục?',
       update: 'Cập nhật',
+      loadingPage: 'Đang tải...',
+      pageLoadFailed: 'Chưa tải được trang này. Hãy kiểm tra kết nối rồi tải lại.',
+      reloadPage: 'Tải lại trang',
     },
     auth: {
       appName: 'XẾ IU',
