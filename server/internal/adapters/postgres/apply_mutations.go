@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -57,8 +58,19 @@ func isTerminalMutationErr(err error) bool {
 	return len(pgErr.Code) >= 2 && pgErr.Code[:2] == "23"
 }
 
+// mutationTx carries one mutation through its transaction.
+type mutationTx struct {
+	tx        *sqlx.Tx
+	queries   *sqlcgen.Queries
+	accountID string
+	deviceID  string
+	mutation  domain.Mutation
+	handler   entityHandler
+}
+
 func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID string, mutation domain.Mutation, now time.Time) (*domain.MutationResult, error) {
-	if !mutation.EntityType.IsSupported() {
+	handler, supported := entityHandlers[mutation.EntityType]
+	if !supported {
 		return rejectedResult(mutation.MutationID, domain.MutationErrorValidation, "Unsupported entity type."), nil
 	}
 
@@ -68,16 +80,16 @@ func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	m := &mutationTx{tx: tx, queries: sqlcgen.New(tx), accountID: accountID, deviceID: deviceID, mutation: mutation, handler: handler}
 
 	// Step 1: lock the sequence for apply mutations between devices
-	if _, err := queries.LockAccountSequenceForUpdate(ctx, accountID); err != nil {
+	if _, err := m.queries.LockAccountSequenceForUpdate(ctx, accountID); err != nil {
 		return nil, fmt.Errorf("lock account sequence: %w", err)
 	}
 
 	// Step 2: find ACK processed for this device request, prevent duplicate
 	// writes by returning the prior result
-	processed, err := findProcessedResult(ctx, queries, accountID, deviceID, mutation)
+	processed, err := m.findProcessedResult(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -85,49 +97,42 @@ func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID
 		return processed, tx.Commit()
 	}
 
-	// Mutable snapshots only: append-only rows are never rewritten.
-	if mutation.EntityType.IsMutable() {
-		mutation.Payload, err = fillMissingKeys(ctx, queries, accountID, mutation)
-		if err != nil {
+	// Step 3: decode the complete snapshot, then check ownership and
+	// current-state rules, reject if violated
+	appendOnly := handler.findApplied != nil
+	if !appendOnly {
+		if m.mutation.Payload, err = m.completePayload(ctx); err != nil {
 			return nil, err
 		}
 	}
-
-	// Step 3: check ownership and current-state rules, reject if violated
-	code, message, err := validateCurrentState(ctx, queries, accountID, mutation)
+	snapshot, err := handler.decode(m.mutation.Payload)
 	if err != nil {
 		return nil, err
 	}
-	if code != "" {
-		result := rejectedResult(mutation.MutationID, code, message)
-		err = recordRejection(ctx, tx, queries, accountID, deviceID, mutation, result)
-		return result, err
+	refused, err := snapshot.checkReferences(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	if refused != nil {
+		return m.commitRejection(ctx, refused)
 	}
 
-	// Step 4: apply the mutation, record the ACK, and commit
-	switch mutation.EntityType {
-	case domain.EntityOdometerLog:
-		return s.applyAppendOnlyMutation(ctx, queries, accountID, deviceID, mutation, now, tx)
-
-	case
-		domain.EntityVehicle,
-		domain.EntityReminderConfig,
-		domain.EntityFuelLog,
-		domain.EntityServiceLog,
-		domain.EntityPartType:
-		return s.applyMutableMutation(ctx, tx, queries, accountID, deviceID, mutation, now)
-
-	default:
-		return nil, fmt.Errorf("unsupported entity type %q", mutation.EntityType)
+	// Step 4: apply the mutation, record the ACK, and commit. PostgreSQL
+	// timestamptz stores microseconds; return that same precision in the first
+	// ACK so a duplicate read from processed_mutations is identical.
+	syncedAt := now.UTC().Truncate(time.Microsecond)
+	if appendOnly {
+		return m.applyAppendOnly(ctx, snapshot, syncedAt)
 	}
+	return m.applyMutable(ctx, snapshot, syncedAt)
 }
 
-func findProcessedResult(ctx context.Context, queries *sqlcgen.Queries, accountID, deviceID string, mutation domain.Mutation) (*domain.MutationResult, error) {
-	processed, err := queries.FindProcessedMutationForUpdate(ctx,
+func (m *mutationTx) findProcessedResult(ctx context.Context) (*domain.MutationResult, error) {
+	processed, err := m.queries.FindProcessedMutationForUpdate(ctx,
 		sqlcgen.FindProcessedMutationForUpdateParams{
-			AccountID:  accountID,
-			DeviceID:   deviceID,
-			MutationID: mutation.MutationID,
+			AccountID:  m.accountID,
+			DeviceID:   m.deviceID,
+			MutationID: m.mutation.MutationID,
 		},
 	)
 	if err != nil {
@@ -137,7 +142,7 @@ func findProcessedResult(ctx context.Context, queries *sqlcgen.Queries, accountI
 		return nil, fmt.Errorf("find processed mutation: %w", err)
 	}
 
-	result := &domain.MutationResult{MutationID: mutation.MutationID, Status: domain.MutationStatus(processed.Status)}
+	result := &domain.MutationResult{MutationID: m.mutation.MutationID, Status: domain.MutationStatus(processed.Status)}
 	if result.Status == domain.StatusApplied {
 		result.Status = domain.StatusDuplicate
 	}
@@ -163,150 +168,132 @@ func findProcessedResult(ctx context.Context, queries *sqlcgen.Queries, accountI
 	return result, nil
 }
 
-func recordRejection(ctx context.Context, tx *sqlx.Tx, queries *sqlcgen.Queries, accountID, deviceID string, mutation domain.Mutation, result *domain.MutationResult) error {
-	if err := insertProcessedMutation(ctx, queries, accountID, deviceID, mutation, result); err != nil {
-		return fmt.Errorf("record rejected mutation: %w", err)
+// commitRejection stores the refusal as this mutation's ACK, so a retry gets the
+// same answer.
+func (m *mutationTx) commitRejection(ctx context.Context, refused *rejection) (*domain.MutationResult, error) {
+	result := rejectedResult(m.mutation.MutationID, refused.code, refused.message)
+	if err := m.recordResult(ctx, result); err != nil {
+		return nil, fmt.Errorf("record rejected mutation: %w", err)
 	}
-	return tx.Commit()
+	return result, m.tx.Commit()
 }
 
-// applyMutableMutation keeps the sequence, row write, feed and ACK in one transaction.
-func (s *Store) applyMutableMutation(ctx context.Context, tx *sqlx.Tx, queries *sqlcgen.Queries, accountID, deviceID string, mutation domain.Mutation, now time.Time) (*domain.MutationResult, error) {
-	if err := lockCurrentSnapshot(ctx, queries, accountID, mutation); err != nil {
-		return nil, err
+// applyMutable keeps the sequence, row write, feed and ACK in one transaction.
+func (m *mutationTx) applyMutable(ctx context.Context, snapshot entitySnapshot, syncedAt time.Time) (*domain.MutationResult, error) {
+	if err := m.handler.lock(ctx, m); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("lock current %s: %w", m.mutation.EntityType, err)
 	}
 	// Writes that can reject after allocating a sequence must restore it before
 	// recording the rejection. The entire write is still in one transaction.
-	mayReject := mutation.EntityType == domain.EntityReminderConfig || mutation.EntityType == domain.EntityPartType
-	if mayReject {
-		if _, err := tx.ExecContext(ctx, "SAVEPOINT mutation_write"); err != nil {
-			return nil, fmt.Errorf("savepoint mutable write: %w", err)
+	if m.handler.mayReject {
+		if err := m.exec(ctx, "SAVEPOINT mutation_write"); err != nil {
+			return nil, err
 		}
 	}
 
-	newSeq, err := queries.NextAccountSequence(ctx, accountID)
+	seq, err := m.queries.NextAccountSequence(ctx, m.accountID)
 	if err != nil {
 		return nil, fmt.Errorf("allocate server_seq: %w", err)
 	}
-
-	// PostgreSQL timestamptz stores microseconds. Return that same precision in
-	// the first ACK so a duplicate read from processed_mutations is identical.
-	receivedAt := now.UTC().Truncate(time.Microsecond)
-
-	if rejection, err := writeMutableSnapshot(ctx, queries, accountID, mutation, newSeq, receivedAt); err != nil {
-		if mutation.EntityType == domain.EntityReminderConfig && isUniqueViolation(err, "reminder_configs_active_scope_uidx") {
-			if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT mutation_write"); rollbackErr != nil {
-				return nil, fmt.Errorf("rollback reminder conflict: %w", rollbackErr)
-			}
-			result := rejectedResult(mutation.MutationID, domain.MutationErrorValidation, "An active reminder already exists for this vehicle and part type.")
-			return result, recordRejection(ctx, tx, queries, accountID, deviceID, mutation, result)
-		}
-		return nil, err
-	} else if rejection != nil {
-		if _, err := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT mutation_write"); err != nil {
-			return nil, fmt.Errorf("rollback rejected write: %w", err)
-		}
-		return rejection, recordRejection(ctx, tx, queries, accountID, deviceID, mutation, rejection)
-	}
-	if mayReject {
-		if _, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT mutation_write"); err != nil {
-			return nil, fmt.Errorf("release mutable write savepoint: %w", err)
-		}
-	}
-
-	canonical, err := canonicalPayload(ctx, queries, accountID, mutation.EntityType, mutation.EntityID)
+	version := rowVersion{seq: seq, syncedAt: syncedAt}
+	refused, err := snapshot.write(ctx, m, version)
 	if err != nil {
 		return nil, err
 	}
+	if refused != nil {
+		if err := m.exec(ctx, "ROLLBACK TO SAVEPOINT mutation_write"); err != nil {
+			return nil, err
+		}
+		return m.commitRejection(ctx, refused)
+	}
+	if m.handler.mayReject {
+		if err := m.exec(ctx, "RELEASE SAVEPOINT mutation_write"); err != nil {
+			return nil, err
+		}
+	}
 
-	return s.finishApplied(ctx, queries, accountID, deviceID, mutation, canonical, newSeq, receivedAt, tx)
+	return m.commitApplied(ctx, version)
 }
 
-// applyAppendOnlyMutation handles "odometer_log": it is immutable once
-// created (editing/deleting a reading would shift baseline_odometer_km for
-// derived reminder baselines), so a
-// prior snapshot by the same entity ID is always a duplicate, never a
-// conflict. fuel_log/service_log used to be handled here too but are now
-// mutable (applyMutableMutation) so users can edit/delete them.
-func (s *Store) applyAppendOnlyMutation(ctx context.Context, queries *sqlcgen.Queries, accountID, deviceID string, mutation domain.Mutation, now time.Time, tx *sqlx.Tx) (*domain.MutationResult, error) {
-	existing, err := queries.FindOdometerLog(ctx, sqlcgen.FindOdometerLogParams{AccountID: accountID, ID: mutation.EntityID})
-	hasCurrent := true
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("find current %s: %w", mutation.EntityType, err)
+// applyAppendOnly treats an ID that already exists as a duplicate and returns
+// its original version.
+func (m *mutationTx) applyAppendOnly(ctx context.Context, snapshot entitySnapshot, syncedAt time.Time) (*domain.MutationResult, error) {
+	existing, err := m.handler.findApplied(ctx, m)
+	if err == nil {
+		result := m.acknowledge(domain.StatusDuplicate, existing)
+		if err := m.recordResult(ctx, result); err != nil {
+			return nil, fmt.Errorf("record duplicate %s: %w", m.mutation.EntityType, err)
 		}
-		hasCurrent = false
+		return result, m.tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("find current %s: %w", m.mutation.EntityType, err)
 	}
 
-	if hasCurrent {
-		result := domain.MutationResult{
-			MutationID:     mutation.MutationID,
-			Status:         domain.StatusDuplicate,
-			ServerSeq:      &existing.ServerSeq,
-			ServerSyncedAt: &existing.ServerSyncedAt,
-		}
-		if err := insertProcessedMutation(ctx, queries, accountID, deviceID, mutation, &result); err != nil {
-			return nil, fmt.Errorf("record duplicate %s: %w", mutation.EntityType, err)
-		}
-		return &result, tx.Commit()
-	}
-
-	newSeq, err := queries.NextAccountSequence(ctx, accountID)
+	seq, err := m.queries.NextAccountSequence(ctx, m.accountID)
 	if err != nil {
 		return nil, fmt.Errorf("allocate server_seq: %w", err)
 	}
-	syncedAt := now.UTC().Truncate(time.Microsecond)
-
-	payload, err := datasync.DecodeOdometerLog(mutation.Payload)
+	version := rowVersion{seq: seq, syncedAt: syncedAt}
+	refused, err := snapshot.write(ctx, m, version)
 	if err != nil {
 		return nil, err
 	}
-	if err := queries.InsertOdometerLog(ctx, insertOdometerLogParams(accountID, mutation.EntityID, payload, newSeq, syncedAt)); err != nil {
-		return nil, fmt.Errorf("insert %s: %w", mutation.EntityType, err)
+	if refused != nil {
+		// Rolling back everything keeps the sequence gapless.
+		return nil, fmt.Errorf("append-only %s cannot reject a write", m.mutation.EntityType)
 	}
-
-	canonical, err := canonicalPayload(ctx, queries, accountID, mutation.EntityType, mutation.EntityID)
-	if err != nil {
-		return nil, err
-	}
-	return s.finishApplied(ctx, queries, accountID, deviceID, mutation, canonical, newSeq, syncedAt, tx)
+	return m.commitApplied(ctx, version)
 }
 
-// finishApplied appends the change_feed row, records the processed_mutation
-// acknowledgment, and commits.
-func (s *Store) finishApplied(ctx context.Context, queries *sqlcgen.Queries, accountID, deviceID string, mutation domain.Mutation, canonical map[string]any, seq int64, receivedAt time.Time, tx *sqlx.Tx) (*domain.MutationResult, error) {
+// commitApplied appends the change_feed row from the persisted snapshot, records
+// the processed_mutation acknowledgment, and commits.
+func (m *mutationTx) commitApplied(ctx context.Context, version rowVersion) (*domain.MutationResult, error) {
+	canonical, err := m.canonicalPayload(ctx)
+	if err != nil {
+		return nil, err
+	}
 	changePayload, err := conv.Marshal(canonical)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := queries.InsertChange(ctx, sqlcgen.InsertChangeParams{
-		AccountID:      accountID,
-		ServerSeq:      seq,
-		EntityType:     string(mutation.EntityType),
-		EntityID:       mutation.EntityID,
-		Operation:      string(mutation.Operation),
+	if err := m.queries.InsertChange(ctx, sqlcgen.InsertChangeParams{
+		AccountID:      m.accountID,
+		ServerSeq:      version.seq,
+		EntityType:     string(m.mutation.EntityType),
+		EntityID:       m.mutation.EntityID,
+		Operation:      string(m.mutation.Operation),
 		Payload:        changePayload,
-		ServerSyncedAt: receivedAt,
+		ServerSyncedAt: version.syncedAt,
 	}); err != nil {
 		return nil, fmt.Errorf("insert change_feed row: %w", err)
 	}
 
-	result := domain.MutationResult{
-		MutationID:     mutation.MutationID,
-		Status:         domain.StatusApplied,
-		ServerSeq:      &seq,
-		ServerSyncedAt: &receivedAt,
-	}
-	if err := insertProcessedMutation(ctx, queries, accountID, deviceID, mutation, &result); err != nil {
+	result := m.acknowledge(domain.StatusApplied, version)
+	if err := m.recordResult(ctx, result); err != nil {
 		return nil, fmt.Errorf("record processed mutation: %w", err)
 	}
-
-	if err := tx.Commit(); err != nil {
+	if err := m.tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
+	return result, nil
+}
 
-	return &result, nil
+func (m *mutationTx) exec(ctx context.Context, statement string) error {
+	if _, err := m.tx.ExecContext(ctx, statement); err != nil {
+		return fmt.Errorf("%s: %w", strings.ToLower(statement), err)
+	}
+	return nil
+}
+
+func (m *mutationTx) acknowledge(status domain.MutationStatus, version rowVersion) *domain.MutationResult {
+	return &domain.MutationResult{
+		MutationID:     m.mutation.MutationID,
+		Status:         status,
+		ServerSeq:      &version.seq,
+		ServerSyncedAt: &version.syncedAt,
+	}
 }
 
 func rejectedResult(mutationID string, code domain.MutationErrorCode, message string) *domain.MutationResult {
@@ -329,13 +316,14 @@ func retryableResult(mutationID, message string) *domain.MutationResult {
 	}
 }
 
-func insertProcessedMutation(ctx context.Context, queries *sqlcgen.Queries, accountID, deviceID string, mutation domain.Mutation, result *domain.MutationResult) error {
+// recordResult stores the ACK that retries of this mutation will receive.
+func (m *mutationTx) recordResult(ctx context.Context, result *domain.MutationResult) error {
 	params := sqlcgen.InsertProcessedMutationParams{
-		AccountID:  accountID,
-		DeviceID:   deviceID,
-		MutationID: mutation.MutationID,
-		EntityType: string(mutation.EntityType),
-		EntityID:   mutation.EntityID,
+		AccountID:  m.accountID,
+		DeviceID:   m.deviceID,
+		MutationID: m.mutation.MutationID,
+		EntityType: string(m.mutation.EntityType),
+		EntityID:   m.mutation.EntityID,
 		Status:     string(result.Status),
 	}
 
@@ -355,5 +343,5 @@ func insertProcessedMutation(ctx context.Context, queries *sqlcgen.Queries, acco
 		params.Retryable = sql.NullBool{Bool: *result.Retryable, Valid: true}
 	}
 
-	return queries.InsertProcessedMutation(ctx, params)
+	return m.queries.InsertProcessedMutation(ctx, params)
 }

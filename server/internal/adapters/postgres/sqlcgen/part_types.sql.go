@@ -54,7 +54,7 @@ type ListPartTypesRow struct {
 // This account's own part_types rows (seeded at signup plus anything it
 // added itself); seeded rows sort first by display_order, custom rows after
 // in creation order (display_order is a fixed constant for custom rows, see
-// buildUpsertPartTypeParams). Includes server_seq/server_synced_at so the
+// createPartType in the client). Includes server_seq/server_synced_at so the
 // client can learn the real server_seq for a bootstrapped row instead of
 // treating it as "never seen from server" (see domain.PartType doc comment).
 func (q *Queries) ListPartTypes(ctx context.Context, accountID string) ([]ListPartTypesRow, error) {
