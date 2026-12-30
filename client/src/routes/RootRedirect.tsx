@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { db } from '@/data/db';
+import { useSyncMeta } from '@/hooks/useSyncMeta';
 import { useVehicles } from '@/hooks/useVehicles';
 import { getLastVehicleId } from '@/lib/lastVehicle';
 import { useSessionStore } from '@/stores/useSessionStore';
@@ -14,27 +13,22 @@ export function RootRedirect() {
   const { t } = useTranslation();
   const accountId = useSessionStore((state) => state.account?.id);
   const vehicles = useVehicles(accountId);
-  const syncMetaQuery = useLiveQuery(
-    async () => ({ accountId, meta: accountId ? await db.syncMeta.get(accountId) : undefined }),
-    [accountId],
-    { accountId: null, meta: undefined },
-  );
-  const syncMeta = syncMetaQuery.accountId === accountId ? syncMetaQuery.meta : undefined;
+  const { loaded: syncMetaLoaded, meta: syncMeta } = useSyncMeta(accountId);
 
   useEffect(() => {
     if (
       accountId &&
       vehicles?.length === 0 &&
       navigator.onLine &&
-      syncMetaQuery.accountId === accountId &&
+      syncMetaLoaded &&
       syncMeta?.bootstrapState !== 'ready' &&
       !syncMeta?.lastSyncError
     ) {
       void runSync().catch(() => undefined);
     }
-  }, [accountId, syncMeta, syncMetaQuery.accountId, vehicles]);
+  }, [accountId, syncMeta, syncMetaLoaded, vehicles]);
 
-  if (vehicles === undefined || !accountId || syncMetaQuery.accountId !== accountId) return null;
+  if (vehicles === undefined || !accountId || !syncMetaLoaded) return null;
 
   if (syncMeta?.operation === 'restoring' || syncMeta?.operation === 'restore_failed') {
     return <WorkspaceRecovery failed={syncMeta.operation === 'restore_failed'} />;

@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { db } from '@/data/db';
+import { useSyncMeta } from '@/hooks/useSyncMeta';
 import { listOutboxForAccount, repairBlockedMutation } from '@/data/outbox';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useOutboxState } from '@/hooks/useOutboxPendingCount';
@@ -36,10 +36,7 @@ export function SyncStatusBadge() {
       [accountId],
       [],
     ) ?? [];
-  const syncMeta = useLiveQuery(
-    async () => (accountId ? await db.syncMeta.get(accountId) : undefined),
-    [accountId],
-  );
+  const { meta: syncMeta } = useSyncMeta(accountId);
   const online = useOnlineStatus();
   const status = useSyncStore((state) => state.status);
   const lastSyncedAt = useSyncStore((state) => state.lastSyncedAt);

@@ -15,14 +15,13 @@ import type { Vehicle } from '@/domain/types';
 import { useVehicles } from '@/hooks/useVehicles';
 import { getLastVehicleId, setLastVehicleId } from '@/lib/lastVehicle';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { db } from '@/data/db';
 
 export function SettingsPage() {
   const { t } = useTranslation();
   const account = useSessionStore((s) => s.account);
   const generation = useSessionStore((s) => s.sessionGeneration);
   const google = useGoogleCallback();
-  const clear = useSessionStore((s) => s.clear);
+  const signOutLocally = useSessionStore((s) => s.signOutLocally);
   const navigate = useNavigate();
   const vehicleQuery = useVehicles(account?.id, { includeArchived: true });
   const vehicles = vehicleQuery ?? [];
@@ -42,8 +41,7 @@ export function SettingsPage() {
     } catch {
       // Clear the local session even when the remote session is already unavailable.
     } finally {
-      await db.accountCache.delete('current');
-      clear();
+      await signOutLocally();
       navigate('/sign-in', { replace: true });
     }
   }

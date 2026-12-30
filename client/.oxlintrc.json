@@ -4,5 +4,24 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/App.tsx", "src/{components,pages,routes}/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@/data/db",
+                "message": "Read through data/queries or a hook, and write through data/repositories."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

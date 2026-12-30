@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { ThemeColorSync } from '@/components/theme/ThemeColorSync';
 import { Toaster } from '@/components/ui/sonner';
-import { db } from '@/data/db';
+import { getSyncMeta } from '@/data/queries/syncMetaQueries';
 import { AppRouter } from '@/routes/router';
 import { startAutoSync } from '@/sync/autoSync';
 import { useSessionStore } from '@/stores/useSessionStore';
@@ -22,7 +22,7 @@ export default function App() {
     useSyncStore.setState({ status: 'idle', lastSyncedAt: null, lastError: null });
     if (!accountId) return;
 
-    void db.syncMeta.get(accountId).then((meta) => {
+    void getSyncMeta(accountId).then((meta) => {
       if (
         cancelled ||
         useSessionStore.getState().account?.id !== accountId ||

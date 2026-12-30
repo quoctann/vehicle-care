@@ -1,7 +1,6 @@
-import { useLiveQuery } from 'dexie-react-hooks';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import { LogEntryForm, type EditingLogEntry } from '@/components/log-entry/LogEntryForm';
-import { db } from '@/data/db';
+import { LogEntryForm } from '@/components/log-entry/LogEntryForm';
+import { useLogEntry } from '@/hooks/useLogEntry';
 import { usePartTypes } from '@/hooks/usePartTypes';
 import { useCurrentOdometer } from '@/hooks/useReminders';
 import { useSessionStore } from '@/stores/useSessionStore';
@@ -17,19 +16,7 @@ export function LogEntryPage() {
   const accountId = useSessionStore((state) => state.account?.id);
   const currentOdometerKm = useCurrentOdometer(accountId, vehicleId);
   const partTypes = usePartTypes(accountId);
-  const editingEntry = useLiveQuery<EditingLogEntry | null>(async () => {
-    if (!kind || !entryId || !accountId) return null;
-    if (kind === 'fuel') {
-      const log = await db.fuelLogs.get(entryId);
-      return log?.accountId === accountId && log.vehicleId === vehicleId
-        ? { kind: 'fuel', log }
-        : null;
-    }
-    const log = await db.serviceLogs.get(entryId);
-    return log?.accountId === accountId && log.vehicleId === vehicleId
-      ? { kind: 'service', log }
-      : null;
-  }, [accountId, vehicleId, kind, entryId]);
+  const editingEntry = useLogEntry(accountId, vehicleId, kind, entryId);
 
   if (!vehicleId || !accountId) return <Navigate to="/" replace />;
   // Wait for the existing record before mounting the form's initial state.

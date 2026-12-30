@@ -10,8 +10,7 @@ import { BottomTabBar } from './BottomTabBar';
 import { SidebarNav } from './SidebarNav';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import { WorkspaceRecovery } from './WorkspaceRecovery';
-import { db } from '@/data/db';
-import { useLiveQuery } from 'dexie-react-hooks';
+import { useSyncMeta } from '@/hooks/useSyncMeta';
 import { VehicleSwitcher } from './VehicleSwitcher';
 
 export function AppShell() {
@@ -32,10 +31,7 @@ export function AppShell() {
     : vehicles?.find((candidate) => candidate.id === vehicleId);
   const isOnboarding = location.pathname.startsWith('/onboarding/');
   const isHome = location.pathname.endsWith('/home');
-  const syncMeta = useLiveQuery(
-    async () => (accountId ? await db.syncMeta.get(accountId) : undefined),
-    [accountId],
-  );
+  const { meta: syncMeta } = useSyncMeta(accountId);
 
   useEffect(() => {
     if (accountId && routeVehicleId && vehicle) setLastVehicleId(accountId, routeVehicleId);

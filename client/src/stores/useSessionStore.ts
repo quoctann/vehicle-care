@@ -50,6 +50,8 @@ type SessionStore = {
   ) => Promise<void>;
   setAuthenticated: (account: SessionAccount) => void;
   clear: () => void;
+  /** Đăng xuất chủ động: xóa cả hồ sơ offline để lần mở sau không tự vào lại. Entity và outbox vẫn giữ. */
+  signOutLocally: () => Promise<void>;
 };
 
 async function cacheSavedAccount(account: SessionAccount, assertCurrent: () => void) {
@@ -229,6 +231,10 @@ export const useSessionStore = create<SessionStore>((set, get) => {
         timezoneSaving: false,
         timezoneCacheWarning: null,
       })),
+    signOutLocally: async () => {
+      await db.accountCache.delete('current');
+      get().clear();
+    },
     clear: () =>
       set((state) => ({
         status: 'anonymous',
