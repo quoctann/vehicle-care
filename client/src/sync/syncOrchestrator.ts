@@ -15,6 +15,7 @@ import {
   type SyncSessionContext,
 } from './sessionGuard';
 import { withAccountSyncLock } from './accountLock';
+import { SyncUpdateRequiredError } from './updateRequired';
 
 const inFlight = new Map<string, Promise<void>>();
 
@@ -85,9 +86,11 @@ async function performSync(
     const failureKind =
       error instanceof SyncBlockedError
         ? 'blocked'
-        : error instanceof ApiError && !error.retryable
-          ? 'terminal'
-          : 'retryable';
+        : error instanceof SyncUpdateRequiredError
+          ? 'update_required'
+          : error instanceof ApiError && !error.retryable
+            ? 'terminal'
+            : 'retryable';
     await updateSyncMetadata(context, {
       lastSyncError: message,
       lastSyncFailureKind: failureKind,
@@ -95,6 +98,8 @@ async function performSync(
     await expireSyncSession(error, context);
     if (isCurrentSyncSession(context)) {
       if (error instanceof SyncBlockedError) useSyncStore.getState().setBlocked(message);
+      else if (error instanceof SyncUpdateRequiredError)
+        useSyncStore.getState().setUpdateRequired(message);
       else if (
         error instanceof SyncRetryableError ||
         !(error instanceof ApiError) ||

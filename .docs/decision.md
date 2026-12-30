@@ -489,6 +489,13 @@ Synced cần bootstrap ready + queue sạch + pull xong. lastSyncedAt cũ chỉ 
 lại pending/blocked. Sync/restore chung Web Lock theo account; fallback chỉ trong JS
 runtime, **không bảo đảm xuyên tab** nếu browser thiếu Web Locks.
 
+Pull gặp `entity_type` client chưa biết → **không bỏ qua**: rollback page, cursor đứng
+trước thay đổi đó, lưu `lastSyncFailureKind=update_required`. UI yêu cầu cập nhật app,
+không gợi ý khôi phục từ server (sẽ xóa local rồi dừng ở cùng chỗ). Auto-sync thử lại
+đúng một lần mỗi lần mở app, kể cả restore dở dang, để bản đã cập nhật tự đi tiếp.
+Bản client phát hành trước quy tắc này vẫn bỏ qua entity lạ; vì vậy khi thêm entity hoặc
+field, bản mới phải nâng Dexie version và đặt lại `lastSeenSeq = 0` để pull lại.
+
 ## 7. Recovery
 
 - Retryable: user bấm Thử lại, một lượt có kiểm soát với envelope cũ.

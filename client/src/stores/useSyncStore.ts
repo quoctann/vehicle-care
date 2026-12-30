@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { SyncMeta } from '@/data/db';
 
 /**
  * Chỉ giữ TRẠNG THÁI hiển thị của sync ("Đang đồng bộ"/"Đã đồng bộ lúc..."/"Chưa
@@ -9,7 +10,15 @@ import { create } from 'zustand';
  * để UI subscribe, UI không tự gọi setter này.
  */
 export type SyncStatus =
-  'idle' | 'syncing' | 'pending' | 'synced' | 'retryable' | 'blocked' | 'restoring' | 'error';
+  | 'idle'
+  | 'syncing'
+  | 'pending'
+  | 'synced'
+  | 'retryable'
+  | 'blocked'
+  | 'restoring'
+  | 'update_required'
+  | 'error';
 
 type SyncStore = {
   status: SyncStatus;
@@ -21,8 +30,25 @@ type SyncStore = {
   setRetryable: (message: string) => void;
   setBlocked: (message: string) => void;
   setRestoring: () => void;
+  setUpdateRequired: (message: string) => void;
   setError: (message: string) => void;
 };
+
+/** Trạng thái hiển thị khi mở lại app, suy từ kết quả sync đã lưu trong `syncMeta`. */
+export function statusFromSyncMeta(
+  meta:
+    | Pick<SyncMeta, 'operation' | 'lastSyncedAt' | 'lastSyncError' | 'lastSyncFailureKind'>
+    | undefined,
+): SyncStatus {
+  if (!meta) return 'idle';
+  if (meta.operation === 'restoring') return 'restoring';
+  if (meta.lastSyncFailureKind === 'update_required') return 'update_required';
+  if (meta.operation === 'restore_failed' || meta.lastSyncFailureKind === 'retryable')
+    return 'retryable';
+  if (meta.lastSyncFailureKind === 'blocked') return 'blocked';
+  if (meta.lastSyncError) return 'error';
+  return meta.lastSyncedAt ? 'synced' : 'idle';
+}
 
 export const useSyncStore = create<SyncStore>((set) => ({
   status: 'idle',
@@ -34,5 +60,6 @@ export const useSyncStore = create<SyncStore>((set) => ({
   setRetryable: (message) => set({ status: 'retryable', lastError: message }),
   setBlocked: (message) => set({ status: 'blocked', lastError: message }),
   setRestoring: () => set({ status: 'restoring', lastError: null }),
+  setUpdateRequired: (message) => set({ status: 'update_required', lastError: message }),
   setError: (message) => set({ status: 'error', lastError: message }),
 }));

@@ -8,6 +8,7 @@ import {
   serviceLogFieldsFromPayload,
   vehicleFieldsFromPayload,
 } from '@/data/mappers';
+import { SyncUpdateRequiredError } from './updateRequired';
 
 async function assertReferencedVehicle(
   accountId: string,
@@ -199,6 +200,9 @@ async function applyEntityChange(
       }
       return;
     }
+    default:
+      // Unreachable for this build's own types, but the server may be newer.
+      throw new SyncUpdateRequiredError(entityType satisfies never);
   }
 }
 

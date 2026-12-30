@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import App from './App.tsx';
 import i18n from './i18n';
+import { offerAppUpdate } from './pwa/appUpdate';
 import { registerUpdates } from './pwa/registerUpdates';
 import './index.css';
 
@@ -12,6 +13,7 @@ import './index.css';
 // reload, even if another tab activates the worker. iOS update timing is not guaranteed.
 registerUpdates(registerSW, {
   notify(accept) {
+    offerAppUpdate(accept);
     toast.info(i18n.t('common.updateAvailable'), {
       action: {
         label: i18n.t('common.update'),

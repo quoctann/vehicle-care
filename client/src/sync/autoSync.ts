@@ -1,12 +1,14 @@
 import { db } from '@/data/db';
 import { AUTO_SYNC_INTERVAL_MS } from '@/domain/constants';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { resumeRestoreFromServer } from './restore';
 import { runSync } from './syncOrchestrator';
 
 /** Starts foreground auto-sync and returns a Strict-Mode-safe cleanup function. */
 export function startAutoSync(): () => void {
   let stopped = false;
   let checkId = 0;
+  let retriedAfterUpdate = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const schedule = (delay: number) => {
@@ -36,6 +38,16 @@ export function startAutoSync(): () => void {
 
     const meta = await db.syncMeta.get(account.id);
     if (stopped || currentCheck !== checkId) return;
+
+    // Loading the app is how an update arrives, so this failure gets one attempt
+    // per load. It fails again harmlessly while the app is still too old.
+    if (meta?.lastSyncFailureKind === 'update_required' && !retriedAfterUpdate) {
+      retriedAfterUpdate = true;
+      const retry = meta.operation === 'idle' ? runSync() : resumeRestoreFromServer(account.id);
+      await retry.catch(() => undefined);
+      if (!stopped && currentCheck === checkId) schedule(AUTO_SYNC_INTERVAL_MS + 1);
+      return;
+    }
 
     // A failed sync requires an explicit user action. This prevents foreground
     // events from retrying a broken queue forever.

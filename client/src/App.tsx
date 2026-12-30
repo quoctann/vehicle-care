@@ -6,7 +6,7 @@ import { db } from '@/data/db';
 import { AppRouter } from '@/routes/router';
 import { startAutoSync } from '@/sync/autoSync';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { useSyncStore } from '@/stores/useSyncStore';
+import { statusFromSyncMeta, useSyncStore } from '@/stores/useSyncStore';
 
 export default function App() {
   const hydrate = useSessionStore((s) => s.hydrate);
@@ -30,18 +30,7 @@ export default function App() {
       )
         return;
       useSyncStore.setState({
-        status:
-          meta?.operation === 'restoring'
-            ? 'restoring'
-            : meta?.operation === 'restore_failed' || meta?.lastSyncFailureKind === 'retryable'
-              ? 'retryable'
-              : meta?.lastSyncFailureKind === 'blocked'
-                ? 'blocked'
-                : meta?.lastSyncError
-                  ? 'error'
-                  : meta?.lastSyncedAt
-                    ? 'synced'
-                    : 'idle',
+        status: statusFromSyncMeta(meta),
         lastSyncedAt: meta?.lastSyncedAt ?? null,
         lastError: meta?.lastSyncError ?? null,
       });

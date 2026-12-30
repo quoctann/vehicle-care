@@ -408,6 +408,10 @@ export const vi = {
       restoreFailedDescription:
         'Dữ liệu đã tải được giữ lại. Hãy thử tiếp tục từ trang gần nhất khi có kết nối.',
       resumeRestore: 'Tiếp tục khôi phục',
+      updateRequired: 'Cần cập nhật ứng dụng',
+      updateRequiredDescription:
+        'Tài khoản có dữ liệu từ phiên bản mới hơn. Hãy cập nhật ứng dụng để tiếp tục đồng bộ. Dữ liệu trên máy vẫn được giữ nguyên.',
+      updateApp: 'Cập nhật ứng dụng',
     },
     errors: {
       auth_invalid: 'Email hoặc mật khẩu không chính xác.',
