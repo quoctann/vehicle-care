@@ -11,6 +11,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	conv "github.com/quoctann/vehicle-care/server/pkg/conversion"
 )
@@ -37,6 +38,11 @@ func (s *Store) ApplyMutation(ctx context.Context, accountID string, deviceID st
 }
 
 func isTerminalMutationErr(err error) bool {
+	// Normally rejected by the service; retrying the same envelope cannot help.
+	if errors.Is(err, datasync.ErrInvalidPayload) {
+		return true
+	}
+
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return false
@@ -251,11 +257,11 @@ func (s *Store) applyAppendOnlyMutation(ctx context.Context, queries *sqlcgen.Qu
 	}
 	syncedAt := now.UTC().Truncate(time.Microsecond)
 
-	params, buildErr := buildInsertOdometerLogParams(accountID, mutation.EntityID, mutation.Payload, newSeq, syncedAt)
-	if buildErr != nil {
-		return nil, buildErr
+	payload, err := datasync.DecodeOdometerLog(mutation.Payload)
+	if err != nil {
+		return nil, err
 	}
-	if err := queries.InsertOdometerLog(ctx, params); err != nil {
+	if err := queries.InsertOdometerLog(ctx, insertOdometerLogParams(accountID, mutation.EntityID, payload, newSeq, syncedAt)); err != nil {
 		return nil, fmt.Errorf("insert %s: %w", mutation.EntityType, err)
 	}
 

@@ -11,6 +11,7 @@ on:
     paths:
       - "server/**"
       - "client/**"
+      - "testdata/**"
       - ".github/workflows/ci-cd.yml"
   # Pull requests only run the checks; every publish/deploy job is gated below.
   pull_request:
@@ -18,6 +19,7 @@ on:
     paths:
       - "server/**"
       - "client/**"
+      - "testdata/**"
       - ".github/workflows/ci-cd.yml"
   workflow_dispatch:
 

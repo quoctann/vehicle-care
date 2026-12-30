@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
 
@@ -64,25 +65,25 @@ func writeMutableSnapshot(ctx context.Context, queries *sqlcgen.Queries, account
 		return writePartTypeSnapshot(ctx, queries, accountID, mutation, seq, receivedAt)
 
 	case domain.EntityVehicle:
-		params, buildErr := buildUpsertVehicleParams(accountID, mutation.EntityID, mutation.Payload, seq, receivedAt)
-		if buildErr != nil {
-			return nil, buildErr
+		payload, decodeErr := datasync.DecodeVehicle(mutation.Payload)
+		if decodeErr != nil {
+			return nil, decodeErr
 		}
-		err = queries.UpsertVehicle(ctx, params)
+		err = queries.UpsertVehicle(ctx, upsertVehicleParams(accountID, mutation.EntityID, payload, seq, receivedAt))
 
 	case domain.EntityFuelLog:
-		params, buildErr := buildUpsertFuelLogParams(accountID, mutation.EntityID, mutation.Payload, seq, receivedAt)
-		if buildErr != nil {
-			return nil, buildErr
+		payload, decodeErr := datasync.DecodeFuelLog(mutation.Payload)
+		if decodeErr != nil {
+			return nil, decodeErr
 		}
-		err = queries.UpsertFuelLog(ctx, params)
+		err = queries.UpsertFuelLog(ctx, upsertFuelLogParams(accountID, mutation.EntityID, payload, seq, receivedAt))
 
 	case domain.EntityServiceLog:
-		params, buildErr := buildUpsertServiceLogParams(accountID, mutation.EntityID, mutation.Payload, seq, receivedAt)
-		if buildErr != nil {
-			return nil, buildErr
+		payload, decodeErr := datasync.DecodeServiceLog(mutation.Payload)
+		if decodeErr != nil {
+			return nil, decodeErr
 		}
-		err = queries.UpsertServiceLog(ctx, params)
+		err = queries.UpsertServiceLog(ctx, upsertServiceLogParams(accountID, mutation.EntityID, payload, seq, receivedAt))
 
 	default:
 		return nil, fmt.Errorf("unsupported mutable entity type %q", mutation.EntityType)
@@ -96,22 +97,22 @@ func writeMutableSnapshot(ctx context.Context, queries *sqlcgen.Queries, account
 }
 
 func writeReminderSnapshot(ctx context.Context, queries *sqlcgen.Queries, accountID string, mutation domain.Mutation, seq int64, receivedAt time.Time) error {
-	params, err := buildUpsertReminderConfigParams(accountID, mutation.EntityID, mutation.Payload, seq, receivedAt)
+	payload, err := datasync.DecodeReminderConfig(mutation.Payload)
 	if err != nil {
 		return err
 	}
-	if err := queries.UpsertReminderConfig(ctx, params); err != nil {
+	if err := queries.UpsertReminderConfig(ctx, upsertReminderConfigParams(accountID, mutation.EntityID, payload, seq, receivedAt)); err != nil {
 		return fmt.Errorf("upsert reminder_config: %w", err)
 	}
 	return nil
 }
 
 func writePartTypeSnapshot(ctx context.Context, queries *sqlcgen.Queries, accountID string, mutation domain.Mutation, seq int64, receivedAt time.Time) (*domain.MutationResult, error) {
-	params, err := buildUpsertPartTypeParams(accountID, mutation.EntityID, mutation.Payload, seq, receivedAt)
+	payload, err := datasync.DecodePartType(mutation.Payload)
 	if err != nil {
 		return nil, err
 	}
-	rowsAffected, err := queries.UpsertPartType(ctx, params)
+	rowsAffected, err := queries.UpsertPartType(ctx, upsertPartTypeParams(accountID, mutation.EntityID, payload, seq, receivedAt))
 	if err != nil {
 		return nil, fmt.Errorf("upsert part_type: %w", err)
 	}

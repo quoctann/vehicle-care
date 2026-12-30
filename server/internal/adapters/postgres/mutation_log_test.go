@@ -71,6 +71,13 @@ func TestApplyMutationLogsStorageFailures(t *testing.T) {
 	assertRecord(mutation, map[string]any{"code": "sync_mutation_failed", "status": "rejected", "sqlstate": "23514", "table": "vehicles"})
 
 	mutation.MutationID = uuid.NewString()
+	mutation.Payload = map[string]any{"name": secret, "due_soon_ratio": secret}
+	if result := store.ApplyMutation(ctx, accountID, deviceOne, mutation, time.Now()); result.Status != domain.StatusRejected {
+		t.Fatalf("undecodable payload: %#v", result)
+	}
+	assertRecord(mutation, map[string]any{"code": "sync_mutation_failed", "status": "rejected", "reason": "invalid_payload"})
+
+	mutation.MutationID = uuid.NewString()
 	_ = store.Close()
 	if result := store.ApplyMutation(ctx, accountID, deviceOne, mutation, time.Now()); result.Status != domain.StatusRetryableError {
 		t.Fatalf("closed pool: %#v", result)

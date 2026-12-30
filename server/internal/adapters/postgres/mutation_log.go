@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 
+	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
 
@@ -30,6 +31,8 @@ func (s *Store) logMutationFailure(ctx context.Context, mutation domain.Mutation
 			zap.String("table", pgErr.TableName),
 			zap.String("constraint", pgErr.ConstraintName),
 		)
+	case errors.Is(err, datasync.ErrInvalidPayload):
+		fields = append(fields, zap.String("reason", "invalid_payload"))
 	case errors.Is(err, context.Canceled):
 		// The client went away; nothing is wrong with the storage.
 		write = s.logger.TraceWarn
