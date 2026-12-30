@@ -1,8 +1,3 @@
--- name: FuelLogExists :one
-SELECT EXISTS (
-    SELECT 1 FROM fuel_logs WHERE account_id = $1 AND id = $2
-);
-
 -- name: CanonicalFuelLogPayload :one
 SELECT jsonb_build_object (
     'vehicle_id', vehicle_id,

@@ -9,10 +9,8 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 )
 
-// Store is the Redis-backed implementation of user.SessionStore,
-// user.TokenStore, and httpapi.OAuthStateStore. It doesn't self-check the
-// last one: that would make this package import the httpapi adapter, so
-// the check lives at the composition root (cmd/api/main.go) instead.
+// Store is the Redis-backed implementation of user.SessionStore and
+// user.TokenStore.
 type Store struct {
 	client *goredis.Client
 }

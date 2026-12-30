@@ -55,43 +55,6 @@ func (q *Queries) LockServiceLogForUpdate(ctx context.Context, arg LockServiceLo
 	return server_seq, err
 }
 
-const serviceLogExists = `-- name: ServiceLogExists :one
-SELECT EXISTS (
-    SELECT 1 FROM service_logs WHERE account_id = $1 AND id = $2
-)
-`
-
-type ServiceLogExistsParams struct {
-	AccountID string `json:"account_id"`
-	ID        string `json:"id"`
-}
-
-func (q *Queries) ServiceLogExists(ctx context.Context, arg ServiceLogExistsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, serviceLogExists, arg.AccountID, arg.ID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const serviceLogUsesPartType = `-- name: ServiceLogUsesPartType :one
-SELECT EXISTS (
-    SELECT 1 FROM service_logs WHERE account_id = $1 AND id = $2 AND part_type_id = $3
-)
-`
-
-type ServiceLogUsesPartTypeParams struct {
-	AccountID  string `json:"account_id"`
-	ID         string `json:"id"`
-	PartTypeID string `json:"part_type_id"`
-}
-
-func (q *Queries) ServiceLogUsesPartType(ctx context.Context, arg ServiceLogUsesPartTypeParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, serviceLogUsesPartType, arg.AccountID, arg.ID, arg.PartTypeID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const upsertServiceLog = `-- name: UpsertServiceLog :exec
 INSERT INTO service_logs (account_id, id, vehicle_id, part_type_id, serviced_at, odometer_km_snapshot, cost, note, deleted_at, server_seq, server_synced_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)

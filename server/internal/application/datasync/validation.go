@@ -188,15 +188,6 @@ func requiredInteger(payload map[string]any, key string, min, max float64) bool 
 	return ok && finiteRange(value, min, max) && math.Trunc(value) == value
 }
 
-func nullableInteger(payload map[string]any, key string, min, max float64) bool {
-	value, exists := payload[key]
-	if !exists || value == nil {
-		return true
-	}
-	number, ok := value.(float64)
-	return ok && finiteRange(number, min, max) && math.Trunc(number) == number
-}
-
 func finiteRange(value, min, max float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= min && value <= max
 }

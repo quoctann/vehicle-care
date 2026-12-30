@@ -42,7 +42,6 @@ type Datasource struct {
 
 var _ user.IPorts = (*Datasource)(nil)
 var _ datasync.IPorts = (*Datasource)(nil)
-var _ httpapi.IOAuthStateStore = (*redisadapter.Store)(nil)
 
 func main() {
 	const stopped = "API stopped due to a startup or server error"

@@ -1,8 +1,3 @@
--- name: OdometerLogExists :one
-SELECT EXISTS (
-    SELECT 1 FROM odometer_logs WHERE account_id = $1 AND id = $2
-);
-
 -- name: CanonicalOdometerLogPayload :one
 SELECT jsonb_build_object(
     'vehicle_id', vehicle_id,

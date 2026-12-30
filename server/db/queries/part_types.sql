@@ -41,8 +41,3 @@ ON CONFLICT (id) DO UPDATE
 SELECT EXISTS (
     SELECT 1 FROM part_types WHERE id = $1 AND account_id = $2
 );
-
--- name: PartTypeActiveForAccount :one
-SELECT EXISTS (
-    SELECT 1 FROM part_types WHERE id = $1 AND account_id = $2 AND active
-);

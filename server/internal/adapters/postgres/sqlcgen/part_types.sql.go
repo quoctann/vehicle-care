@@ -109,24 +109,6 @@ func (q *Queries) LockPartTypeForUpdate(ctx context.Context, arg LockPartTypeFor
 	return server_seq, err
 }
 
-const partTypeActiveForAccount = `-- name: PartTypeActiveForAccount :one
-SELECT EXISTS (
-    SELECT 1 FROM part_types WHERE id = $1 AND account_id = $2 AND active
-)
-`
-
-type PartTypeActiveForAccountParams struct {
-	ID        string `json:"id"`
-	AccountID string `json:"account_id"`
-}
-
-func (q *Queries) PartTypeActiveForAccount(ctx context.Context, arg PartTypeActiveForAccountParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, partTypeActiveForAccount, arg.ID, arg.AccountID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const partTypeExists = `-- name: PartTypeExists :one
 SELECT EXISTS (
     SELECT 1 FROM part_types WHERE id = $1 AND account_id = $2
