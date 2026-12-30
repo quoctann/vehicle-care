@@ -1,25 +1,16 @@
 import { generateId } from '@/lib/uuid';
 import { getOrCreateDeviceId } from '@/lib/deviceId';
 import Dexie from 'dexie';
-import { entityTable } from './entityTable';
+import { entityTable, findEntityDefinition } from './entityRegistry';
 import type { SyncEntityType, SyncOperationFor, SyncPayloadMap } from '@/api/contract.types';
 import {
   db,
-  type OutboxEntityType,
   type OutboxFailureKind,
   type OutboxItem,
   type OutboxOperation,
   type OutboxStatus,
   type SyncMeta,
 } from './db';
-import {
-  fuelLogFieldsFromPayload,
-  odometerLogFieldsFromPayload,
-  partTypeFieldsFromPayload,
-  reminderConfigFieldsFromPayload,
-  serviceLogFieldsFromPayload,
-  vehicleFieldsFromPayload,
-} from './mappers';
 
 function newSyncMeta(accountId: string, nextLocalSeq = 1): SyncMeta {
   return {
@@ -52,8 +43,7 @@ export type EnqueueMutationParams = {
  */
 export async function enqueueMutation(params: EnqueueMutationParams): Promise<OutboxItem> {
   const table = entityTable(params.entityType);
-  const entity = (await table.get(params.entityId)) as
-    { accountId?: string; serverSeq?: number | null } | undefined;
+  const entity = await table.get(params.entityId);
   if (entity?.accountId && entity.accountId !== params.accountId)
     throw new Error('Cannot enqueue a mutation for another account.');
 
@@ -134,7 +124,9 @@ export async function repairBlockedMutation(
   const blocked = await db.outbox.get(mutationId);
   if (!blocked || blocked.status !== 'blocked')
     throw new Error(`Blocked mutation not found: ${mutationId}`);
-  const table = entityTable(blocked.entityType);
+  const definition = findEntityDefinition(blocked.entityType);
+  if (!definition) throw new Error(`Unsupported entity type: ${blocked.entityType}`);
+  const { table, fromPayload } = definition;
   return db.transaction('rw', [db.outbox, db.syncMeta, table], async () => {
     const current = await db.outbox.get(mutationId);
     if (!current || current.status !== 'blocked')
@@ -142,10 +134,10 @@ export async function repairBlockedMutation(
     const item = current;
     const meta = (await db.syncMeta.get(item.accountId)) ?? newSyncMeta(item.accountId);
     if (meta.operation !== 'idle') throw new Error('Workspace recovery is in progress.');
-    const existing = (await table.get(item.entityId)) as { accountId?: string } | undefined;
+    const existing = await table.get(item.entityId);
     if (!existing || existing.accountId !== item.accountId)
       throw new Error(`Entity not found for blocked mutation: ${item.entityId}`);
-    const fields = repairFields(item.entityType, payload);
+    const fields = fromPayload(payload);
     const newerRows = await db.outbox
       .where('[accountId+localSeq]')
       .between([item.accountId, item.localSeq + 1], [item.accountId, Dexie.maxKey])
@@ -170,24 +162,4 @@ export async function repairBlockedMutation(
     await db.outbox.add(replacement);
     return replacement;
   });
-}
-
-function repairFields(
-  entityType: OutboxEntityType,
-  payload: Record<string, unknown>,
-): Record<string, unknown> {
-  switch (entityType) {
-    case 'vehicle':
-      return vehicleFieldsFromPayload(payload);
-    case 'reminder_config':
-      return reminderConfigFieldsFromPayload(payload);
-    case 'odometer_log':
-      return odometerLogFieldsFromPayload(payload);
-    case 'fuel_log':
-      return fuelLogFieldsFromPayload(payload);
-    case 'service_log':
-      return serviceLogFieldsFromPayload(payload);
-    case 'part_type':
-      return partTypeFieldsFromPayload(payload);
-  }
 }

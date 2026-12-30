@@ -2,8 +2,7 @@ import { generateId } from '@/lib/uuid';
 import { isValidNote, validateOdometerReading } from '@/domain/validation';
 import type { OdometerLog } from '@/domain/types';
 import { db } from '../db';
-import { odometerLogToPayload } from '../mappers';
-import { enqueueMutation } from '../outbox';
+import { enqueueEntity } from './entityWrites';
 import { assertVehicleOwned } from './ownership';
 
 /**
@@ -41,13 +40,7 @@ export async function addOdometerLog(input: {
   await db.transaction('rw', [db.vehicles, db.odometerLogs, db.outbox, db.syncMeta], async () => {
     await assertVehicleOwned(input.accountId, input.vehicleId);
     await db.odometerLogs.add(log);
-    await enqueueMutation({
-      accountId: input.accountId,
-      entityType: 'odometer_log',
-      operation: 'create',
-      entityId: log.id,
-      payload: odometerLogToPayload(log),
-    });
+    await enqueueEntity('odometer_log', 'create', log);
   });
   return log;
 }

@@ -1,8 +1,7 @@
 import { generateId } from '@/lib/uuid';
 import type { Vehicle } from '@/domain/types';
 import { db } from '../db';
-import { vehicleToPayload } from '../mappers';
-import { enqueueMutation } from '../outbox';
+import { enqueueEntity, patchEntity } from './entityWrites';
 
 export async function createVehicle(input: {
   accountId: string;
@@ -29,13 +28,7 @@ export async function createVehicle(input: {
   };
   await db.transaction('rw', [db.vehicles, db.outbox, db.syncMeta], async () => {
     await db.vehicles.add(vehicle);
-    await enqueueMutation({
-      accountId: input.accountId,
-      entityType: 'vehicle',
-      operation: 'create',
-      entityId: vehicle.id,
-      payload: vehicleToPayload(vehicle),
-    });
+    await enqueueEntity('vehicle', 'create', vehicle);
   });
   return vehicle;
 }
@@ -62,19 +55,7 @@ async function writeVehiclePatch(
   ) {
     throw new Error('Due soon ratio must be between 0 and 1.');
   }
-  await db.transaction('rw', [db.vehicles, db.outbox, db.syncMeta], async () => {
-    const current = await db.vehicles.get(id);
-    if (!current || current.accountId !== accountId) throw new Error(`Vehicle not found: ${id}`);
-    const updated: Vehicle = { ...current, ...patch };
-    await db.vehicles.put(updated);
-    await enqueueMutation({
-      accountId,
-      entityType: 'vehicle',
-      operation: 'update',
-      entityId: id,
-      payload: vehicleToPayload(updated),
-    });
-  });
+  await patchEntity('vehicle', accountId, id, patch);
 }
 
 export function updateVehicle(

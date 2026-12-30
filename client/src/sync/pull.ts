@@ -1,6 +1,7 @@
 import * as api from '@/api/client';
 import type { PullResponse } from '@/api/contract.types';
 import { db } from '@/data/db';
+import { ENTITY_TABLES } from '@/data/entityRegistry';
 import { DEFAULT_SYNC_PAGE_SIZE } from '@/domain/constants';
 import { applyPulledChange } from './applyChange';
 import {
@@ -77,16 +78,7 @@ export async function pullChanges(
 
     const applied = await db.transaction(
       'rw',
-      [
-        db.vehicles,
-        db.reminderConfigs,
-        db.odometerLogs,
-        db.fuelLogs,
-        db.serviceLogs,
-        db.partTypes,
-        db.syncMeta,
-        db.outbox,
-      ],
+      [...ENTITY_TABLES, db.syncMeta, db.outbox],
       async () => {
         const dirtyOutbox = await db.outbox.where('accountId').equals(accountId).count();
         assertCurrentSyncSession(context);

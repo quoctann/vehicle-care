@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { SyncEntityType } from '@/api/contract.types';
 import { db } from './db';
 import { clearAllTables } from './testUtils';
-import { entityTable, updateEntitySyncMeta } from './entityTable';
+import { entityTable, updateEntitySyncMeta } from './entityRegistry';
 
 beforeEach(clearAllTables);
 

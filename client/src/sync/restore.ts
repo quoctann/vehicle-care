@@ -1,4 +1,5 @@
 import { db } from '@/data/db';
+import { ENTITY_TABLES } from '@/data/entityRegistry';
 import {
   captureSyncSession,
   assertCurrentSyncSession,
@@ -11,15 +12,6 @@ import { pullChanges } from './pull';
 import { useSyncStore } from '@/stores/useSyncStore';
 import { withAccountSyncLock } from './accountLock';
 import { SyncUpdateRequiredError } from './updateRequired';
-
-const ENTITY_TABLES = [
-  db.vehicles,
-  db.reminderConfigs,
-  db.odometerLogs,
-  db.fuelLogs,
-  db.serviceLogs,
-  db.partTypes,
-] as const;
 
 async function performRestore(context: SyncSessionContext, resumeOnly = false): Promise<void> {
   const { accountId } = context;

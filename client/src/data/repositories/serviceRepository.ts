@@ -1,11 +1,22 @@
 import { generateId } from '@/lib/uuid';
 import type { ServiceLog } from '@/domain/types';
 import { db } from '../db';
-import { serviceLogToPayload } from '../mappers';
-import { enqueueMutation } from '../outbox';
-import { assertVehicleOwned } from './ownership';
+import { enqueueEntity, patchEntity } from './entityWrites';
+import { assertPartTypeActive, assertVehicleOwned } from './ownership';
 import { isValidCost } from '@/domain/cost';
 import { isValidNote, isValidOdometerKm } from '@/domain/validation';
+
+function assertValidServiceFields(
+  fields: Partial<Pick<ServiceLog, 'servicedAt' | 'odometerKmSnapshot' | 'cost' | 'note'>>,
+): void {
+  if (!isValidNote(fields.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
+  if (fields.odometerKmSnapshot != null && !isValidOdometerKm(fields.odometerKmSnapshot))
+    throw new Error('Service odometer must be between 0 and 99999999.99.');
+  if (fields.cost != null && !isValidCost(fields.cost))
+    throw new Error('Service cost must be between 0 and 99999999.99 with at most two decimals.');
+  if (fields.servicedAt && Number.isNaN(Date.parse(fields.servicedAt)))
+    throw new Error('Service time is invalid.');
+}
 
 /**
  * Mỗi lần hoàn tất bảo dưỡng tạo 1 ServiceLog mới — KHÔNG sửa trực tiếp
@@ -25,14 +36,7 @@ export async function addServiceLog(input: {
   cost?: number | null;
   note?: string | null;
 }): Promise<ServiceLog> {
-  if (!isValidNote(input.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
-  if (input.odometerKmSnapshot != null && !isValidOdometerKm(input.odometerKmSnapshot)) {
-    throw new Error('Service odometer must be between 0 and 99999999.99.');
-  }
-  if (input.cost != null && !isValidCost(input.cost))
-    throw new Error('Service cost must be between 0 and 99999999.99 with at most two decimals.');
-  if (input.servicedAt && Number.isNaN(Date.parse(input.servicedAt)))
-    throw new Error('Service time is invalid.');
+  assertValidServiceFields(input);
   const now = new Date().toISOString();
   const log: ServiceLog = {
     id: generateId(),
@@ -53,17 +57,9 @@ export async function addServiceLog(input: {
     [db.vehicles, db.partTypes, db.serviceLogs, db.outbox, db.syncMeta],
     async () => {
       await assertVehicleOwned(input.accountId, input.vehicleId);
-      const partType = await db.partTypes.get(input.partTypeId);
-      if (!partType || partType.accountId !== input.accountId || !partType.active)
-        throw new Error('Unknown or inactive part type.');
+      await assertPartTypeActive(input.accountId, input.partTypeId);
       await db.serviceLogs.add(log);
-      await enqueueMutation({
-        accountId: input.accountId,
-        entityType: 'service_log',
-        operation: 'create',
-        entityId: log.id,
-        payload: serviceLogToPayload(log),
-      });
+      await enqueueEntity('service_log', 'create', log);
     },
   );
   return log;
@@ -74,24 +70,13 @@ async function writeServiceLogPatch(
   id: string,
   patch: Partial<ServiceLog>,
 ): Promise<void> {
-  await db.transaction('rw', [db.partTypes, db.serviceLogs, db.outbox, db.syncMeta], async () => {
-    const current = await db.serviceLogs.get(id);
-    if (!current || current.accountId !== accountId)
-      throw new Error(`Service log not found: ${id}`);
-    if (patch.partTypeId && patch.partTypeId !== current.partTypeId) {
-      const partType = await db.partTypes.get(patch.partTypeId);
-      if (!partType || partType.accountId !== accountId || !partType.active)
-        throw new Error('Unknown or inactive part type.');
-    }
-    const updated: ServiceLog = { ...current, ...patch };
-    await db.serviceLogs.put(updated);
-    await enqueueMutation({
-      accountId,
-      entityType: 'service_log',
-      operation: 'update',
-      entityId: id,
-      payload: serviceLogToPayload(updated),
-    });
+  await patchEntity('service_log', accountId, id, patch, {
+    reads: [db.partTypes],
+    // Keeping a part type that was switched off later is still valid.
+    validate: async (updated, current) => {
+      if (updated.partTypeId !== current.partTypeId)
+        await assertPartTypeActive(accountId, updated.partTypeId);
+    },
   });
 }
 
@@ -103,14 +88,7 @@ export function updateServiceLog(
     Pick<ServiceLog, 'partTypeId' | 'servicedAt' | 'odometerKmSnapshot' | 'cost' | 'note'>
   >,
 ): Promise<void> {
-  if (!isValidNote(patch.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
-  if (patch.odometerKmSnapshot != null && !isValidOdometerKm(patch.odometerKmSnapshot)) {
-    throw new Error('Service odometer must be between 0 and 99999999.99.');
-  }
-  if (patch.cost != null && !isValidCost(patch.cost))
-    throw new Error('Service cost must be between 0 and 99999999.99 with at most two decimals.');
-  if (patch.servicedAt && Number.isNaN(Date.parse(patch.servicedAt)))
-    throw new Error('Service time is invalid.');
+  assertValidServiceFields(patch);
   return writeServiceLogPatch(accountId, id, patch);
 }
 
