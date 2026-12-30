@@ -79,6 +79,14 @@ func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID
 		return processed, tx.Commit()
 	}
 
+	// Mutable snapshots only: append-only rows are never rewritten.
+	if mutation.EntityType.IsMutable() {
+		mutation.Payload, err = fillMissingKeys(ctx, queries, accountID, mutation)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Step 3: check ownership and current-state rules, reject if violated
 	code, message, err := validateCurrentState(ctx, queries, accountID, mutation)
 	if err != nil {

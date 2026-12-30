@@ -90,7 +90,9 @@ PartType seed có UUID riêng từng account, không dùng ID global cố địn
 
 Business payload **toàn bản ghi, không phải patch**; IDs/type/operation ở envelope,
 server metadata không do client tự gán. `T?` dưới đây nghĩa `T | null` (outgoing TS
-vẫn khai báo đầy đủ nullable keys). Timestamp RFC3339 lưu UTC; date `YYYY-MM-DD`.
+vẫn khai báo đầy đủ nullable keys). Khi update, **key vắng mặt** giữ giá trị đang lưu
+(client cũ chưa biết field đó), còn `null` tường minh vẫn xóa giá trị.
+Timestamp RFC3339 lưu UTC; date `YYYY-MM-DD`.
 
 | `entity_type` | Payload |
 |---|---|

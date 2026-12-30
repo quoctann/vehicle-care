@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
@@ -33,6 +34,22 @@ func lockCurrentSnapshot(ctx context.Context, queries *sqlcgen.Queries, accountI
 		return fmt.Errorf("lock current %s: %w", mutation.EntityType, err)
 	}
 	return nil
+}
+
+// fillMissingKeys completes a snapshot from the stored row. A client older than
+// a field omits its key, which must not erase the value; an explicit null still
+// clears it. The account sequence lock keeps the row current until the write.
+// The incoming payload is not modified.
+func fillMissingKeys(ctx context.Context, queries *sqlcgen.Queries, accountID string, mutation domain.Mutation) (map[string]any, error) {
+	merged, err := canonicalPayload(ctx, queries, accountID, mutation.EntityType, mutation.EntityID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mutation.Payload, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(merged, mutation.Payload)
+	return merged, nil
 }
 
 // writeMutableSnapshot only writes the entity; its caller owns the transaction,
