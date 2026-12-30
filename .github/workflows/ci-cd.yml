@@ -12,6 +12,13 @@ on:
       - "server/**"
       - "client/**"
       - ".github/workflows/ci-cd.yml"
+  # Pull requests only run the checks; every publish/deploy job is gated below.
+  pull_request:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "client/**"
+      - ".github/workflows/ci-cd.yml"
   workflow_dispatch:
 
 env:
@@ -33,10 +40,14 @@ jobs:
         # testcontainers-go needs a Docker daemon, which is preinstalled and
         # already running on GitHub-hosted ubuntu-latest runners.
         working-directory: server
+        env:
+          # Fail instead of silently skipping when PostgreSQL cannot start.
+          REQUIRE_POSTGRES_TESTS: "1"
         run: go test -race ./...
 
   backend-build-and-push:
     needs: backend-test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -73,6 +84,9 @@ jobs:
       - name: Lint
         working-directory: client
         run: npm run lint
+      - name: Test
+        working-directory: client
+        run: npm test
       - name: Build
         # tsc -b in the build script is what actually catches type errors —
         # there's no separate typecheck script in client/package.json.
@@ -81,6 +95,7 @@ jobs:
 
   frontend-build-and-push:
     needs: frontend-test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -105,7 +120,7 @@ jobs:
 
   update-gitops:
     needs: [backend-build-and-push, frontend-build-and-push]
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Dispatch infra deploy workflow

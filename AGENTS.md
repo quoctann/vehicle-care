@@ -18,7 +18,7 @@
 - `make test-integration` forces PostgreSQL testcontainers tests with Docker, disables Go test caching, and fails rather than skipping when Docker is unavailable. Ordinary `make test` can skip PostgreSQL tests.
 - `npm run test:coverage:contracts --prefix client` enforces 80% only on the contract/persistence files listed in `client/vitest.contract.config.ts`, not all source.
 - Browser setup: from `client/`, `npx playwright install chromium`. Run `npm run test:e2e --prefix client`; append `-- e2e/<file>.spec.ts` to focus. Optional installed Chrome: `PLAYWRIGHT_CHANNEL=chrome`. Playwright starts its own Vite on **4179**, mocks API calls, and blocks service workers; it does not verify real backend sync or PWA offline navigation. Real service worker behavior (navigation passthrough, update consent) is covered only by `npx playwright test --config playwright.pwa.config.ts` from `client/`.
-- CI runs backend vet/tests and frontend lint/build; it does **not** run frontend unit, coverage, or E2E suites.
+- CI (pushes to `main` and pull requests) runs backend vet/tests with `REQUIRE_POSTGRES_TESTS=1`, and frontend lint/unit tests/build; it does **not** run coverage or E2E suites. Pull requests never publish images or deploy.
 
 ## Boundaries and invariants
 - Local-first flow: UI → `client/src/data/repositories` → Dexie entity + immutable outbox in **one transaction**. Read through `data/queries`; entity state belongs in IndexedDB, not Zustand. `App.tsx` hydrates session and starts auto-sync.
