@@ -449,6 +449,10 @@ missing ownership. Duplicate giữ seq/timestamp gốc (microsecond PostgreSQL).
 | `rejected` | Blocked, nguyên nhân/action rõ; không resend nguyên terminal payload |
 
 Per-item lỗi có `error_code,error_message,retryable`; success ACK có seq/timestamp.
+HTTP vẫn 200 nên nguyên nhân chỉ thấy trong log: `sync_mutation_failed` (error khi lưu
+DB lỗi; có `mutation_id`, `entity_type`, `status`, `sqlstate`/`table`/`constraint` hoặc
+`reason`) và `sync_mutation_rejected` (warn; `error_code`). Không log payload, account
+hoặc raw DB error; ID/type chưa qua validation được thay bằng `invalid`/`unknown`.
 Mất response có thể server đã commit: retry giữ nguyên mutation ID, payload,
 operation, entity và device. Không sửa envelope để thử lại, không auto-loop lỗi thật.
 

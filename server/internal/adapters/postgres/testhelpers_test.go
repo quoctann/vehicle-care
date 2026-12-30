@@ -11,6 +11,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/pgtest"
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/seed"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 var initialAccountSeq = int64(len(seed.Manifest))
@@ -29,7 +30,7 @@ const (
 func newTestStore(t *testing.T) (*postgres.Store, string) {
 	t.Helper()
 	dsn := pgtest.StartDSN(t)
-	store, err := postgres.New(context.Background(), dsn)
+	store, err := postgres.New(context.Background(), dsn, logging.NewNop())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

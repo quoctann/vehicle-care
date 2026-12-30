@@ -17,6 +17,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 // Pool tuning defaults. These are conservative values for a single API
@@ -34,6 +35,7 @@ const (
 type Store struct {
 	db      *sqlx.DB
 	queries *sqlcgen.Queries
+	logger  *logging.Logger
 }
 
 var (
@@ -42,8 +44,9 @@ var (
 )
 
 // New opens a PostgreSQL connection pool for dsn and verifies connectivity
-// with a ping before returning.
-func New(ctx context.Context, dsn string) (*Store, error) {
+// with a ping before returning. logger records mutation failures that the sync
+// protocol reports to clients only as a generic result.
+func New(ctx context.Context, dsn string, logger *logging.Logger) (*Store, error) {
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: open: %w", err)
@@ -65,7 +68,7 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 		return nil, fmt.Errorf("postgres: ping: %w", err)
 	}
 
-	return &Store{db: db, queries: sqlcgen.New(db)}, nil
+	return &Store{db: db, queries: sqlcgen.New(db), logger: logger}, nil
 }
 
 // Ping reports whether the database is reachable.

@@ -19,6 +19,7 @@ func (s *Store) ApplyMutation(ctx context.Context, accountID string, deviceID st
 	result, err := s.applyOneMutation(ctx, accountID, deviceID, mutation, now)
 	if err != nil {
 		if isTerminalMutationErr(err) {
+			s.logMutationFailure(ctx, mutation, domain.StatusRejected, err)
 			return &domain.MutationResult{
 				MutationID:   mutation.MutationID,
 				Status:       domain.StatusRejected,
@@ -28,6 +29,7 @@ func (s *Store) ApplyMutation(ctx context.Context, accountID string, deviceID st
 			}
 		}
 
+		s.logMutationFailure(ctx, mutation, domain.StatusRetryableError, err)
 		return retryableResult(mutation.MutationID, "Temporary storage failure. Please retry.")
 	}
 
