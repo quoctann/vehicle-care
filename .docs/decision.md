@@ -103,7 +103,7 @@ Timestamp RFC3339 lưu UTC; date `YYYY-MM-DD`.
 | `service_log` | `vehicle_id: UUID`, `part_type_id: UUID`, `serviced_at: timestamp`, `odometer_km_snapshot: number?`, `cost: number?`, `note: string?`, `deleted_at: timestamp?` |
 | `part_type` | `code: string`, `name: string`, `display_order: integer`, `active: boolean` |
 
-Ràng buộc (đối chiếu `application/datasync/validation.go` và baseline SQL):
+Ràng buộc (đối chiếu `application/datasync/payloads.go` và baseline SQL):
 
 - Device/entity/mutation/reference UUID; number hữu hạn. Tên/code không rỗng, API tối
   đa 500 byte, DB 1–500 ký tự; nullable plate/note API tối đa 2.000 byte, DB 2.000 ký tự.

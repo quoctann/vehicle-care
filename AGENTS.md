@@ -23,6 +23,7 @@
 ## Boundaries and invariants
 - Local-first flow: UI → `client/src/data/repositories` → Dexie entity + immutable outbox in **one transaction**. Read through `data/queries`; entity state belongs in IndexedDB, not Zustand. `App.tsx` hydrates session and starts auto-sync.
 - `client/src/sync/syncOrchestrator.ts` bootstraps, pushes FIFO, then pulls only once unresolved outbox work is cleared. Preserve account locks/session guards and retry identity; do not replace this with direct UI-to-API writes.
+- Per-entity sync knowledge lives in one place per side: `client/src/data/entityRegistry.ts`, and on the server `internal/application/datasync/payloads.go` (types, rules) plus `internal/adapters/postgres/entity_<name>.go` (SQL). Both sides run `testdata/sync-payload-cases.json`; add a case when a payload rule changes. UI code must not import `@/data/db` (enforced by oxlint).
 - Wire contracts are snake_case; local/domain records are camelCase via `data/mappers.ts`. Mutable sync payloads are full-record snapshots, not patches. See `api/contract.types.ts` and compile-time checks in `api/contract.typecheck.ts` when changing contracts.
 - Odometer logs are append-only; editing/deleting Fuel or Service must not cascade to linked odometer records. Account timezones are fixed UTC offsets, not IANA/DST zones.
 - Backend composition is `server/cmd/api/main.go`. Application ports live in `internal/application/{user,datasync}/port.go`; application code must not depend on adapters or expose generated SQL models.
