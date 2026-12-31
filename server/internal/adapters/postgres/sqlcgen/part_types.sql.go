@@ -54,7 +54,7 @@ type ListPartTypesRow struct {
 // This account's own part_types rows (seeded at signup plus anything it
 // added itself); seeded rows sort first by display_order, custom rows after
 // in creation order (display_order is a fixed constant for custom rows, see
-// buildUpsertPartTypeParams). Includes server_seq/server_synced_at so the
+// createPartType in the client). Includes server_seq/server_synced_at so the
 // client can learn the real server_seq for a bootstrapped row instead of
 // treating it as "never seen from server" (see domain.PartType doc comment).
 func (q *Queries) ListPartTypes(ctx context.Context, accountID string) ([]ListPartTypesRow, error) {
@@ -107,24 +107,6 @@ func (q *Queries) LockPartTypeForUpdate(ctx context.Context, arg LockPartTypeFor
 	var server_seq int64
 	err := row.Scan(&server_seq)
 	return server_seq, err
-}
-
-const partTypeActiveForAccount = `-- name: PartTypeActiveForAccount :one
-SELECT EXISTS (
-    SELECT 1 FROM part_types WHERE id = $1 AND account_id = $2 AND active
-)
-`
-
-type PartTypeActiveForAccountParams struct {
-	ID        string `json:"id"`
-	AccountID string `json:"account_id"`
-}
-
-func (q *Queries) PartTypeActiveForAccount(ctx context.Context, arg PartTypeActiveForAccountParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, partTypeActiveForAccount, arg.ID, arg.AccountID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const partTypeExists = `-- name: PartTypeExists :one

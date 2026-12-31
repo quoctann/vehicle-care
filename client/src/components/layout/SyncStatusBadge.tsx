@@ -8,11 +8,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { db } from '@/data/db';
+import { useSyncMeta } from '@/hooks/useSyncMeta';
 import { listOutboxForAccount, repairBlockedMutation } from '@/data/outbox';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useOutboxState } from '@/hooks/useOutboxPendingCount';
 import { formatTime } from '@/lib/formatters';
+import { getUserError } from '@/lib/userError';
+import { requestAppUpdate } from '@/pwa/appUpdate';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useSyncStore } from '@/stores/useSyncStore';
 import { restoreFromServer } from '@/sync/restore';
@@ -35,10 +37,7 @@ export function SyncStatusBadge() {
       [accountId],
       [],
     ) ?? [];
-  const syncMeta = useLiveQuery(
-    async () => (accountId ? await db.syncMeta.get(accountId) : undefined),
-    [accountId],
-  );
+  const { meta: syncMeta } = useSyncMeta(accountId);
   const online = useOnlineStatus();
   const status = useSyncStore((state) => state.status);
   const lastSyncedAt = useSyncStore((state) => state.lastSyncedAt);
@@ -57,6 +56,9 @@ export function SyncStatusBadge() {
 
   if (!authenticated) return null;
 
+  const updateRequired = status === 'update_required';
+  const errorDetail = updateRequired ? t('sync.updateRequiredDescription') : lastError;
+
   let label = t('sync.now');
   let icon = <RefreshCw />;
   if (status === 'syncing') {
@@ -65,6 +67,9 @@ export function SyncStatusBadge() {
   } else if (!online) {
     label = t('sync.offline');
     icon = <CloudOff />;
+  } else if (updateRequired) {
+    label = t('sync.updateRequired');
+    icon = <CloudDownload />;
   } else if (status === 'blocked' || outboxState.blocked > 0) {
     label = t('sync.blocked', { count: outboxState.blocked });
     icon = <AlertCircle />;
@@ -79,12 +84,13 @@ export function SyncStatusBadge() {
     icon = <CircleCheck />;
   }
 
-  if (outboxState.pending > 0 && status !== 'blocked' && status !== 'retryable')
+  if (outboxState.pending > 0 && status !== 'blocked' && status !== 'retryable' && !updateRequired)
     label = t('sync.pending', { count: outboxState.pending });
 
   const canRetry =
     online && outboxState.blocked === 0 && (status === 'retryable' || outboxState.retryable > 0);
   const openRecovery =
+    updateRequired ||
     syncMeta?.operation === 'restore_failed' ||
     status === 'blocked' ||
     outboxState.blocked > 0 ||
@@ -98,7 +104,18 @@ export function SyncStatusBadge() {
       useSyncStore.getState().setPending();
       setRecoveryOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('common.unknownError'));
+      // The editor shows raw JSON, so naming the raw field is what helps here.
+      toast.error(t('sync.repairFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  }
+
+  async function handleUpdate() {
+    try {
+      await requestAppUpdate();
+    } catch {
+      toast.error(t('common.unknownError'));
     }
   }
 
@@ -108,7 +125,7 @@ export function SyncStatusBadge() {
       await restoreFromServer(accountId);
       setRecoveryOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('common.unknownError'));
+      toast.error(getUserError(error, t));
     }
   }
 
@@ -128,8 +145,8 @@ export function SyncStatusBadge() {
             if (openRecovery) setRecoveryOpen(true);
             else void runSync().catch(() => undefined);
           }}
-          title={lastError ?? label}
-          aria-label={lastError ? `${label}: ${lastError}` : label}
+          title={errorDetail ?? label}
+          aria-label={errorDetail ? `${label}: ${errorDetail}` : label}
           aria-live="polite"
         >
           {icon}
@@ -150,8 +167,12 @@ export function SyncStatusBadge() {
       <Dialog open={recoveryOpen} onOpenChange={setRecoveryOpen}>
         <DialogContent className="max-h-[min(90dvh,42rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{t('sync.recoveryTitle')}</DialogTitle>
-            <DialogDescription>{t('sync.recoveryDescription')}</DialogDescription>
+            <DialogTitle>
+              {updateRequired ? t('sync.updateRequired') : t('sync.recoveryTitle')}
+            </DialogTitle>
+            <DialogDescription>
+              {updateRequired ? t('sync.updateRequiredDescription') : t('sync.recoveryDescription')}
+            </DialogDescription>
           </DialogHeader>
           {firstBlocked ? (
             <div className="space-y-3">
@@ -178,14 +199,21 @@ export function SyncStatusBadge() {
             </div>
           ) : null}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!online || status === 'restoring'}
-              onClick={() => void handleRestore()}
-            >
-              {t('sync.restoreFromServer')}
-            </Button>
+            {/* A restore would wipe local data and then stop at the same change. */}
+            {updateRequired ? (
+              <Button type="button" disabled={!online} onClick={() => void handleUpdate()}>
+                {t('sync.updateApp')}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!online || status === 'restoring'}
+                onClick={() => void handleRestore()}
+              >
+                {t('sync.restoreFromServer')}
+              </Button>
+            )}
             {!firstBlocked && canRetry ? (
               <Button
                 type="button"

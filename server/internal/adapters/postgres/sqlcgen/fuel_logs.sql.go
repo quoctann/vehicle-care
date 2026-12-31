@@ -38,24 +38,6 @@ func (q *Queries) CanonicalFuelLogPayload(ctx context.Context, arg CanonicalFuel
 	return jsonb_build_object, err
 }
 
-const fuelLogExists = `-- name: FuelLogExists :one
-SELECT EXISTS (
-    SELECT 1 FROM fuel_logs WHERE account_id = $1 AND id = $2
-)
-`
-
-type FuelLogExistsParams struct {
-	AccountID string `json:"account_id"`
-	ID        string `json:"id"`
-}
-
-func (q *Queries) FuelLogExists(ctx context.Context, arg FuelLogExistsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, fuelLogExists, arg.AccountID, arg.ID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const lockFuelLogForUpdate = `-- name: LockFuelLogForUpdate :one
 SELECT server_seq FROM fuel_logs WHERE account_id = $1 AND id = $2 FOR UPDATE
 `

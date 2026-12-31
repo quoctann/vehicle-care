@@ -1,5 +1,5 @@
 // Package redis provides the Redis-backed implementation of
-// user.SessionStore, user.TokenStore, and httpapi.OAuthStateStore.
+// user.SessionStore and user.TokenStore.
 package redis
 
 import (

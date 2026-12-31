@@ -67,6 +67,8 @@ export const SyncFailureKind = {
   Retryable: 'retryable',
   Blocked: 'blocked',
   Terminal: 'terminal',
+  /** The server sent data that only a newer app version understands. */
+  UpdateRequired: 'update_required',
 } as const;
 
 export type SyncFailureKind = (typeof SyncFailureKind)[keyof typeof SyncFailureKind] | null;

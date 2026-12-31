@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/pgtest"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -64,7 +65,7 @@ func TestQueryTracingNoop(t *testing.T) {
 func TestQueryTracingStoreIntegration(t *testing.T) {
 	dsn := pgtest.StartDSN(t)
 	// Construct the store before installing the provider to verify late setup.
-	store, err := New(context.Background(), dsn)
+	store, err := New(context.Background(), dsn, logging.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

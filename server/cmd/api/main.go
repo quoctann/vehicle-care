@@ -42,7 +42,6 @@ type Datasource struct {
 
 var _ user.IPorts = (*Datasource)(nil)
 var _ datasync.IPorts = (*Datasource)(nil)
-var _ httpapi.IOAuthStateStore = (*redisadapter.Store)(nil)
 
 func main() {
 	const stopped = "API stopped due to a startup or server error"
@@ -97,7 +96,7 @@ func run(cfg config.Config, logger *logging.Logger) error {
 		logger.Info("auto migrate: schema up to date")
 	}
 
-	source, pingers, close, err := buildDatasource(context.Background(), cfg)
+	source, pingers, close, err := buildDatasource(context.Background(), cfg, logger)
 	if err != nil {
 		return fmt.Errorf("initialize datasource")
 	}
@@ -192,8 +191,8 @@ func runAutoMigrate(cfg config.Config) error {
 	return migrations.Up(db)
 }
 
-func buildDatasource(ctx context.Context, cfg config.Config) (*Datasource, []httpapi.IPinger, func(), error) {
-	pgStore, err := postgres.New(ctx, cfg.Database.DSN())
+func buildDatasource(ctx context.Context, cfg config.Config, logger *logging.Logger) (*Datasource, []httpapi.IPinger, func(), error) {
+	pgStore, err := postgres.New(ctx, cfg.Database.DSN(), logger)
 	if err != nil {
 		return nil, nil, nil, err
 	}

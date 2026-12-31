@@ -40,6 +40,52 @@ try {
   throw error;
 }
 
+// Opt-in signed-in account, so tests can reach pages behind RequireAuth.
+const account = {
+  id: 'c50fa56c-b7a0-43d0-9741-f81565bd2c1d',
+  email: 'pwa@example.test',
+  name: null,
+  timezone: 'UTC+07:00',
+  email_verified: true,
+};
+const syncedAt = '2026-01-01T00:00:00Z';
+const vehicleChange = {
+  entity_type: 'vehicle',
+  entity_id: '13038800-180d-4bf0-97b7-1b30086c07a2',
+  operation: 'create',
+  server_seq: 1,
+  server_synced_at: syncedAt,
+  payload: {
+    name: 'Offline bike',
+    plate_number: null,
+    archived_at: null,
+    deleted_at: null,
+    due_soon_ratio: null,
+  },
+};
+
+function signedInResponse(url) {
+  switch (url.pathname) {
+    case '/auth/session':
+      return { account };
+    case '/devices/register':
+      return {
+        account_id: account.id,
+        device_id: 'd0000000-0000-4000-8000-000000000001',
+        registered_at: syncedAt,
+      };
+    case '/sync/pull':
+      return {
+        account_id: account.id,
+        changes: Number(url.searchParams.get('after_seq')) < 1 ? [vehicleChange] : [],
+        next_cursor: 1,
+        until_seq: 1,
+        has_more: false,
+        server_time: syncedAt,
+      };
+  }
+}
+
 const mime = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -68,6 +114,12 @@ const server = createServer(async (request, response) => {
       ['/auth/', '/account/', '/devices/', '/sync/'].some((prefix) =>
         url.pathname.startsWith(prefix),
       ) || url.pathname === '/part-types';
+    const signedIn = request.headers.cookie?.includes('pwa-fixture=signed-in');
+    const fixture = signedIn ? signedInResponse(url) : undefined;
+    if (fixture) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      return response.end(JSON.stringify(fixture));
+    }
     if (backendProxied) {
       response.writeHead(401, { 'Content-Type': 'application/json' });
       return response.end(

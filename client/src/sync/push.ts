@@ -14,7 +14,7 @@ import {
   assertSyncResponseAccount,
   type SyncSessionContext,
 } from './sessionGuard';
-import { entityTable, updateEntitySyncMeta } from '@/data/entityTable';
+import { entityTable, updateEntitySyncMeta } from '@/data/entityRegistry';
 
 export class SyncBlockedError extends Error {
   readonly code = 'sync_blocked';

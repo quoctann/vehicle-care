@@ -1,8 +1,3 @@
--- name: ServiceLogExists :one
-SELECT EXISTS (
-    SELECT 1 FROM service_logs WHERE account_id = $1 AND id = $2
-);
-
 -- name: CanonicalServiceLogPayload :one
 SELECT jsonb_build_object(
     'vehicle_id', vehicle_id,
@@ -15,11 +10,6 @@ SELECT jsonb_build_object(
 )
 FROM service_logs
 WHERE account_id = $1 AND id = $2;
-
--- name: ServiceLogUsesPartType :one
-SELECT EXISTS (
-    SELECT 1 FROM service_logs WHERE account_id = $1 AND id = $2 AND part_type_id = $3
-);
 
 -- name: LockServiceLogForUpdate :one
 -- Row lock used to serialize concurrent mutations of the same service log. A

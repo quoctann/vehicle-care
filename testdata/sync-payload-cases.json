@@ -1,0 +1,807 @@
+{
+  "description": "Shared by server/internal/application/datasync/payload_cases_test.go and client/src/data/payloadCases.test.ts. valid is the server rule. client_rejects says whether the client's incoming mapper also refuses it; the mapper is looser on purpose because the server already validated what it sends, while repositories and forms are stricter.",
+  "cases": [
+    {
+      "entity_type": "vehicle",
+      "name": "every field set",
+      "valid": true,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      }
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "every nullable field null",
+      "valid": true,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": null,
+        "archived_at": null,
+        "deleted_at": null,
+        "due_soon_ratio": null
+      }
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "every field set",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": 90,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      }
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "every nullable field null",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": null,
+        "baseline_odometer_km": null,
+        "baseline_date": null,
+        "enabled": false,
+        "deleted_at": null
+      }
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "every field set",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 42180.5,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      }
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "every nullable field null",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 42180.5,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": null,
+        "source": "fuel"
+      }
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "every field set",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      }
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "every nullable field null",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": null,
+        "cost": null,
+        "note": null,
+        "odometer_log_id": null,
+        "is_full_tank": true,
+        "deleted_at": null
+      }
+    },
+    {
+      "entity_type": "service_log",
+      "name": "every field set",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "serviced_at": "2026-10-25T00:00:00.000Z",
+        "odometer_km_snapshot": 42180.5,
+        "cost": 120000,
+        "note": "n",
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      }
+    },
+    {
+      "entity_type": "service_log",
+      "name": "every nullable field null",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "serviced_at": "2026-10-25T00:00:00.000Z",
+        "odometer_km_snapshot": null,
+        "cost": null,
+        "note": null,
+        "deleted_at": null
+      }
+    },
+    {
+      "entity_type": "part_type",
+      "name": "every field set",
+      "valid": true,
+      "payload": {
+        "code": "engine_oil",
+        "name": "Dầu máy",
+        "display_order": 0,
+        "active": false
+      }
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "only a day interval",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": null,
+        "interval_days": 90,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      }
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "ratio upper bound",
+      "valid": true,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 1
+      }
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "odometer bounds: zero",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 0,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      }
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "odometer bounds: maximum",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 99999999.99,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      }
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "cost bounds: zero",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 0,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      }
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "liters bounds: maximum",
+      "valid": true,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 9999.99,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      }
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "empty name",
+      "valid": false,
+      "payload": {
+        "name": "",
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "missing name",
+      "valid": false,
+      "payload": {
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "name over 500 bytes",
+      "valid": false,
+      "payload": {
+        "name": "đđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđ",
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "plate over 2000 bytes",
+      "valid": false,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "numeric plate",
+      "valid": false,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": 5,
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "ratio zero",
+      "valid": false,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 0
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "ratio above one",
+      "valid": false,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": "59A1-234.56",
+        "archived_at": "2026-10-25T00:00:00.000Z",
+        "deleted_at": null,
+        "due_soon_ratio": 1.01
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "vehicle",
+      "name": "archived_at is not a time",
+      "valid": false,
+      "payload": {
+        "name": "Honda Wave 🏍",
+        "plate_number": "59A1-234.56",
+        "archived_at": "yesterday",
+        "deleted_at": null,
+        "due_soon_ratio": 0.85
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "no interval",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": null,
+        "interval_days": null,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "zero interval_km",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 0,
+        "interval_days": 90,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "fractional interval_days",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": 1.5,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "interval_days over int32",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": 2147483648,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "baseline_date with time",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": 90,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-10-25T00:00:00.000Z",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "negative baseline",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": 90,
+        "baseline_odometer_km": -1,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "enabled is text",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "interval_km": 1500.5,
+        "interval_days": 90,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": "true",
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "reminder_config",
+      "name": "missing part type",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "interval_km": 1500.5,
+        "interval_days": 90,
+        "baseline_odometer_km": 10.25,
+        "baseline_date": "2026-01-02",
+        "enabled": false,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "negative odometer",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": -1,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "odometer above maximum",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 100000000,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "odometer is null",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": null,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "unknown source",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 42180.5,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "import"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "vehicle is not a UUID",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "bike",
+        "odometer_km": 42180.5,
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "note": "n",
+        "source": "fuel"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "odometer_log",
+      "name": "missing recorded_at",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "odometer_km": 42180.5,
+        "note": "n",
+        "source": "fuel"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "zero liters",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 0,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "liters above maximum",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 10000,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "cost with three decimals",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 1.001,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "cost above maximum",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 100000000,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "cost is text",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": "85000",
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "missing is_full_tank",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "retired cost_vnd key",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z",
+        "cost_vnd": 85000
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "retired shop key",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "00000000-0000-4000-8000-000000000003",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z",
+        "shop": null
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "fuel_log",
+      "name": "odometer link is not a UUID",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "recorded_at": "2026-10-25T00:00:00.000Z",
+        "liters": 3.25,
+        "cost": 85000.5,
+        "note": "n",
+        "odometer_log_id": "reading",
+        "is_full_tank": true,
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "service_log",
+      "name": "negative snapshot",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "serviced_at": "2026-10-25T00:00:00.000Z",
+        "odometer_km_snapshot": -0.5,
+        "cost": 120000,
+        "note": "n",
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "service_log",
+      "name": "note over 2000 bytes",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "serviced_at": "2026-10-25T00:00:00.000Z",
+        "odometer_km_snapshot": 42180.5,
+        "cost": 120000,
+        "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "service_log",
+      "name": "retired cost_vnd key",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "00000000-0000-4000-8000-000000000002",
+        "serviced_at": "2026-10-25T00:00:00.000Z",
+        "odometer_km_snapshot": 42180.5,
+        "cost": 120000,
+        "note": "n",
+        "deleted_at": "2026-10-25T00:00:00.000Z",
+        "cost_vnd": 1
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "service_log",
+      "name": "empty part type",
+      "valid": false,
+      "payload": {
+        "vehicle_id": "00000000-0000-4000-8000-000000000001",
+        "part_type_id": "",
+        "serviced_at": "2026-10-25T00:00:00.000Z",
+        "odometer_km_snapshot": 42180.5,
+        "cost": 120000,
+        "note": "n",
+        "deleted_at": "2026-10-25T00:00:00.000Z"
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "part_type",
+      "name": "empty code",
+      "valid": false,
+      "payload": {
+        "code": "",
+        "name": "Dầu máy",
+        "display_order": 0,
+        "active": false
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "part_type",
+      "name": "negative display_order",
+      "valid": false,
+      "payload": {
+        "code": "engine_oil",
+        "name": "Dầu máy",
+        "display_order": -1,
+        "active": false
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "part_type",
+      "name": "fractional display_order",
+      "valid": false,
+      "payload": {
+        "code": "engine_oil",
+        "name": "Dầu máy",
+        "display_order": 1.5,
+        "active": false
+      },
+      "client_rejects": false
+    },
+    {
+      "entity_type": "part_type",
+      "name": "active is null",
+      "valid": false,
+      "payload": {
+        "code": "engine_oil",
+        "name": "Dầu máy",
+        "display_order": 0,
+        "active": null
+      },
+      "client_rejects": true
+    },
+    {
+      "entity_type": "part_type",
+      "name": "retired name_vi key",
+      "valid": false,
+      "payload": {
+        "code": "engine_oil",
+        "name": "Dầu máy",
+        "display_order": 0,
+        "active": false,
+        "name_vi": "x"
+      },
+      "client_rejects": false
+    }
+  ]
+}

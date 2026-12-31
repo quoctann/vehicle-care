@@ -10,13 +10,20 @@ import { SignUpPage } from '@/pages/auth/SignUpPage';
 import { CostsPage } from '@/pages/CostsPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { HomePage } from '@/pages/HomePage';
-import { LogEntryPage } from '@/pages/LogEntryPage';
 import { AddVehiclePage } from '@/pages/onboarding/AddVehiclePage';
 import { PartTypesPage } from '@/pages/PartTypesPage';
 import { RemindersPage } from '@/pages/RemindersPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { LazyPage } from './LazyPage';
+import { logEntryPage } from './lazyPages';
 import { RequireAuth } from './RequireAuth';
 import { RootRedirect } from './RootRedirect';
+
+const logEntryElement = (
+  <LazyPage>
+    <logEntryPage.Page />
+  </LazyPage>
+);
 
 export function AppRouter() {
   return (
@@ -36,8 +43,8 @@ export function AppRouter() {
           <Route path="/v/:vehicleId/reminders" element={<RemindersPage />} />
           <Route path="/v/:vehicleId/history" element={<HistoryPage />} />
           <Route path="/v/:vehicleId/costs" element={<CostsPage />} />
-          <Route path="/v/:vehicleId/log-entry" element={<LogEntryPage />} />
-          <Route path="/v/:vehicleId/log-entry/:kind/:entryId" element={<LogEntryPage />} />
+          <Route path="/v/:vehicleId/log-entry" element={logEntryElement} />
+          <Route path="/v/:vehicleId/log-entry/:kind/:entryId" element={logEntryElement} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/part-types" element={<PartTypesPage />} />
           <Route path="/onboarding/add-vehicle" element={<AddVehiclePage />} />

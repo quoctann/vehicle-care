@@ -90,7 +90,9 @@ PartType seed có UUID riêng từng account, không dùng ID global cố địn
 
 Business payload **toàn bản ghi, không phải patch**; IDs/type/operation ở envelope,
 server metadata không do client tự gán. `T?` dưới đây nghĩa `T | null` (outgoing TS
-vẫn khai báo đầy đủ nullable keys). Timestamp RFC3339 lưu UTC; date `YYYY-MM-DD`.
+vẫn khai báo đầy đủ nullable keys). Khi update, **key vắng mặt** giữ giá trị đang lưu
+(client cũ chưa biết field đó), còn `null` tường minh vẫn xóa giá trị.
+Timestamp RFC3339 lưu UTC; date `YYYY-MM-DD`.
 
 | `entity_type` | Payload |
 |---|---|
@@ -101,7 +103,7 @@ vẫn khai báo đầy đủ nullable keys). Timestamp RFC3339 lưu UTC; date `Y
 | `service_log` | `vehicle_id: UUID`, `part_type_id: UUID`, `serviced_at: timestamp`, `odometer_km_snapshot: number?`, `cost: number?`, `note: string?`, `deleted_at: timestamp?` |
 | `part_type` | `code: string`, `name: string`, `display_order: integer`, `active: boolean` |
 
-Ràng buộc (đối chiếu `application/datasync/validation.go` và baseline SQL):
+Ràng buộc (đối chiếu `application/datasync/payloads.go` và baseline SQL):
 
 - Device/entity/mutation/reference UUID; number hữu hạn. Tên/code không rỗng, API tối
   đa 500 byte, DB 1–500 ký tự; nullable plate/note API tối đa 2.000 byte, DB 2.000 ký tự.
@@ -170,7 +172,9 @@ reminder tính sẵn thành bảng nghiệp vụ thứ hai.
   không atomic cả cặp. Sửa/xóa Fuel/thời gian Fuel không đổi Odometer đã liên kết.
 - Service KM snapshot không tự tạo Odometer. Không update ReminderConfig để reset;
   derive từ Service chưa xóa mới nhất. Xóa log mới nhất có thể lộ lại mốc cũ hơn.
-- Odometer hiện tại lấy `recordedAt` mới nhất; bằng nhau so `serverSyncedAt` (giữ phần
+- **Mốc KM** của xe gồm mọi OdometerLog và KM snapshot của Service chưa xóa, lấy từ một
+  hàm chung `listOdometerReadings`. KM hiện tại và cost/KM cùng dùng nguồn này.
+- Odometer hiện tại là mốc KM có thời điểm (`recordedAt`/`servicedAt`) mới nhất; bằng nhau so `serverSyncedAt` (giữ phần
   micro/nanosecond), ưu tiên log đã sync, rồi `createdAtClient`, cuối cùng vị trí input
   ổn định. Chưa phải total order độc lập input. KM thấp hơn được phép với cảnh báo;
   chưa có correction/delete Odometer.
@@ -184,8 +188,10 @@ reminder tính sẵn thành bảng nghiệp vụ thứ hai.
   reminder. Reminder disabled được lọc ở query/UI. Hook refresh mỗi phút/visibility;
   domain nhận `now` để test deterministic.
 - History/chi phí bỏ Fuel/Service tombstone. Nhóm tháng theo timezone account;
-  cost/KM dùng `max(KM)-min(KM)` trong cửa sổ gần đây, chỉ tham khảo, không phải
-  quãng đường thực đo hoặc fuel efficiency.
+  cost/KM = tổng cost Fuel + Service chia `max(KM)-min(KM)` của các mốc KM, cùng trong
+  3 tháng gần nhất (cutoff UTC, so theo thời điểm). Dưới hai mốc hoặc KM không tăng →
+  không có kết quả. Chỉ tham khảo, không phải quãng đường thực đo hoặc fuel efficiency;
+  một mốc KM gõ nhầm (kể cả ở lần bảo dưỡng) làm lệch kết quả.
 
 ### Timezone cố định theo account
 
@@ -449,6 +455,10 @@ missing ownership. Duplicate giữ seq/timestamp gốc (microsecond PostgreSQL).
 | `rejected` | Blocked, nguyên nhân/action rõ; không resend nguyên terminal payload |
 
 Per-item lỗi có `error_code,error_message,retryable`; success ACK có seq/timestamp.
+HTTP vẫn 200 nên nguyên nhân chỉ thấy trong log: `sync_mutation_failed` (error khi lưu
+DB lỗi; có `mutation_id`, `entity_type`, `status`, `sqlstate`/`table`/`constraint` hoặc
+`reason`) và `sync_mutation_rejected` (warn; `error_code`). Không log payload, account
+hoặc raw DB error; ID/type chưa qua validation được thay bằng `invalid`/`unknown`.
 Mất response có thể server đã commit: retry giữ nguyên mutation ID, payload,
 operation, entity và device. Không sửa envelope để thử lại, không auto-loop lỗi thật.
 
@@ -484,6 +494,17 @@ Lỗi thật lưu lastSyncError chặn auto retry đến action user; edit mới
 Synced cần bootstrap ready + queue sạch + pull xong. lastSyncedAt cũ chỉ lịch sử nếu
 lại pending/blocked. Sync/restore chung Web Lock theo account; fallback chỉ trong JS
 runtime, **không bảo đảm xuyên tab** nếu browser thiếu Web Locks.
+
+Pull gặp `entity_type` client chưa biết → **không bỏ qua**: rollback page, cursor đứng
+trước thay đổi đó, lưu `lastSyncFailureKind=update_required`. UI yêu cầu cập nhật app,
+không gợi ý khôi phục từ server (sẽ xóa local rồi dừng ở cùng chỗ). Auto-sync thử lại
+đúng một lần mỗi lần mở app, kể cả restore dở dang, để bản đã cập nhật tự đi tiếp.
+Bản client phát hành trước quy tắc này vẫn bỏ qua entity lạ; vì vậy khi thêm entity hoặc
+field, bản mới phải nâng Dexie version và đặt lại `lastSeenSeq = 0` để pull lại.
+
+Lỗi trong repository/sync là chuỗi tiếng Anh cho dev; thông báo cho người dùng dịch
+qua i18n (`getUserError` cho lỗi API). Chuỗi gốc chỉ còn hiện làm chi tiết chẩn đoán ở
+tooltip trạng thái sync và ở phần sửa mutation blocked.
 
 ## 7. Recovery
 

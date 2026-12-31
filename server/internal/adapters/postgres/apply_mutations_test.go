@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -234,8 +235,8 @@ func TestReminderScopeIsUniqueAcrossConcurrentDevices(t *testing.T) {
 }
 
 // TestApplyMutationCrossAccountIsolation asserts that identical entity ids
-// in two different accounts never collide: neither EntityExists nor
-// ApplyMutation should see or be blocked by the other account's row.
+// in two different accounts never collide: neither ApplyMutation nor
+// Pull should see or be blocked by the other account's row.
 func TestApplyMutationCrossAccountIsolation(t *testing.T) {
 	t.Parallel()
 	store, _ := newTestStore(t)
@@ -255,31 +256,19 @@ func TestApplyMutationCrossAccountIsolation(t *testing.T) {
 	if resultA.Status != "applied" || resultB.Status != "applied" {
 		t.Fatalf("same entity id in two accounts should both apply independently: a=%#v b=%#v", resultA, resultB)
 	}
-	existsA, err := store.EntityExists(ctx, accountA, "vehicle", sharedVehicleID)
-	if err != nil {
-		t.Fatalf("check account a ownership: %v", err)
-	}
-	existsB, err := store.EntityExists(ctx, accountB, "vehicle", sharedVehicleID)
-	if err != nil {
-		t.Fatalf("check account b ownership: %v", err)
-	}
-	if !existsA || !existsB {
-		t.Fatalf("EntityExists should see each account's own row")
-	}
-	existsMissing, err := store.EntityExists(ctx, accountA, "vehicle", uuid.NewString())
-	if err != nil {
-		t.Fatalf("check missing ownership: %v", err)
-	}
-	if existsMissing {
-		t.Fatalf("EntityExists leaked a match for an id that was never created")
-	}
-
 	pageA, err := store.Pull(ctx, accountA, initialAccountSeq, 10, nil)
 	if err != nil {
 		t.Fatalf("pull account a: %v", err)
 	}
 	if len(pageA.Changes) != 1 || pageA.Changes[0].Payload["name"] != "Account A vehicle" {
 		t.Fatalf("account a pull leaked or missed data: %#v", pageA)
+	}
+	pageB, err := store.Pull(ctx, accountB, initialAccountSeq, 10, nil)
+	if err != nil {
+		t.Fatalf("pull account b: %v", err)
+	}
+	if len(pageB.Changes) != 1 || pageB.Changes[0].Payload["name"] != "Account B vehicle" {
+		t.Fatalf("account b pull leaked or missed data: %#v", pageB)
 	}
 }
 
@@ -411,15 +400,15 @@ func TestPartTypeUpsertCannotCrossAccountBoundary(t *testing.T) {
 	if err != nil || after.UntilSeq != before.UntilSeq || len(after.Changes) != 0 {
 		t.Fatalf("rejected write consumed a sequence: before=%#v after=%#v err=%v", before, after, err)
 	}
-	existsA, err := store.EntityExists(ctx, accountA, "part_type", entityID)
-	if err != nil {
-		t.Fatalf("check account a part type: %v", err)
+	owns := func(accountID string) bool {
+		t.Helper()
+		partTypes, err := store.ListPartTypes(ctx, accountID)
+		if err != nil {
+			t.Fatalf("list part types: %v", err)
+		}
+		return slices.ContainsFunc(partTypes, func(partType *domain.PartType) bool { return partType.ID == entityID })
 	}
-	existsB, err := store.EntityExists(ctx, accountB, "part_type", entityID)
-	if err != nil {
-		t.Fatalf("check account b part type: %v", err)
-	}
-	if !existsA || existsB {
+	if !owns(accountA) || owns(accountB) {
 		t.Fatalf("part type ownership changed across account boundary")
 	}
 }
@@ -455,11 +444,11 @@ func TestServiceLogUpdateChangesPartType(t *testing.T) {
 	if updated.Status != "applied" {
 		t.Fatalf("unexpected update result: %#v", updated)
 	}
-	references, err := store.EntityReferencesPartType(ctx, accountID, "service_log", serviceID, secondPartTypeID)
+	page, err := store.Pull(ctx, accountID, *created.ServerSeq, 10, nil)
 	if err != nil {
-		t.Fatalf("check updated service part type: %v", err)
+		t.Fatalf("pull updated service: %v", err)
 	}
-	if !references {
-		t.Fatalf("service log did not persist the changed part type")
+	if len(page.Changes) != 1 || page.Changes[0].Payload["part_type_id"] != secondPartTypeID {
+		t.Fatalf("service log did not persist the changed part type: %#v", page.Changes)
 	}
 }

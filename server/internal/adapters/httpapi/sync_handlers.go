@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	app "github.com/quoctann/vehicle-care/server/internal/application"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
+	"go.uber.org/zap"
 )
 
 func (s *Server) registerDevice(c *gin.Context) {
@@ -58,8 +59,33 @@ func (s *Server) push(c *gin.Context) {
 		s.writeError(c, err)
 		return
 	}
+	s.logRejectedMutations(c, request.Mutations, results)
 
 	c.JSON(http.StatusOK, gin.H{"account_id": accountID, "results": results})
+}
+
+// logRejectedMutations makes rejections visible to operators: the response is
+// still 200, but the client's queue stays blocked until its user acts. Results
+// are a prefix of the request, and identifiers may have failed validation.
+func (s *Server) logRejectedMutations(c *gin.Context, mutations []domain.Mutation, results []domain.MutationResult) {
+	for i, result := range results {
+		if result.Status != domain.StatusRejected {
+			continue
+		}
+		mutationID, entityType := "invalid", "unknown"
+		if id, err := uuid.Parse(result.MutationID); err == nil {
+			mutationID = id.String()
+		}
+		if mutations[i].EntityType.IsSupported() {
+			entityType = string(mutations[i].EntityType)
+		}
+		s.logger.TraceWarn(c.Request.Context(), "sync mutation rejected",
+			zap.String("code", "sync_mutation_rejected"),
+			zap.String("mutation_id", mutationID),
+			zap.String("entity_type", entityType),
+			zap.String("error_code", string(result.ErrorCode)),
+		)
+	}
 }
 
 // listPartTypes returns this account's mutable catalog as an auxiliary read API.

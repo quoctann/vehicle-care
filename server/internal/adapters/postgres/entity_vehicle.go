@@ -1,0 +1,43 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
+)
+
+type vehicleSnapshot struct{ datasync.VehiclePayload }
+
+var vehicleHandler = entityHandler{
+	decode: decodeAs(datasync.DecodeVehicle, func(p datasync.VehiclePayload) entitySnapshot { return vehicleSnapshot{p} }),
+	canonical: func(ctx context.Context, m *mutationTx) ([]byte, error) {
+		return m.queries.CanonicalVehiclePayload(ctx, sqlcgen.CanonicalVehiclePayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+	},
+	lock: func(ctx context.Context, m *mutationTx) error {
+		_, err := m.queries.LockVehicleForUpdate(ctx, sqlcgen.LockVehicleForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		return err
+	},
+}
+
+func (s vehicleSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*rejection, error) {
+	return nil, nil // a vehicle references nothing but its account
+}
+
+func (s vehicleSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
+	if err := m.queries.UpsertVehicle(ctx, sqlcgen.UpsertVehicleParams{
+		AccountID:      m.accountID,
+		ID:             m.mutation.EntityID,
+		Name:           s.Name,
+		PlateNumber:    nullString(s.PlateNumber),
+		ArchivedAt:     nullTime(s.ArchivedAt),
+		DeletedAt:      nullTime(s.DeletedAt),
+		DueSoonRatio:   nullNumericString(s.DueSoonRatio),
+		ServerSeq:      version.seq,
+		ServerSyncedAt: version.syncedAt,
+	}); err != nil {
+		return nil, fmt.Errorf("upsert vehicle: %w", err)
+	}
+	return nil, nil
+}

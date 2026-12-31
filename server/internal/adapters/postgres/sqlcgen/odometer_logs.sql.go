@@ -109,21 +109,3 @@ func (q *Queries) OdometerLogByVehicleID(ctx context.Context, arg OdometerLogByV
 	err := row.Scan(&exists)
 	return exists, err
 }
-
-const odometerLogExists = `-- name: OdometerLogExists :one
-SELECT EXISTS (
-    SELECT 1 FROM odometer_logs WHERE account_id = $1 AND id = $2
-)
-`
-
-type OdometerLogExistsParams struct {
-	AccountID string `json:"account_id"`
-	ID        string `json:"id"`
-}
-
-func (q *Queries) OdometerLogExists(ctx context.Context, arg OdometerLogExistsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, odometerLogExists, arg.AccountID, arg.ID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}

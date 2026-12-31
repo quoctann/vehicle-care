@@ -1,8 +1,3 @@
--- name: ReminderConfigExists :one
-SELECT EXISTS (
-    SELECT 1 FROM reminder_configs WHERE account_id = $1 AND id = $2
-);
-
 -- name: CanonicalReminderConfigPayload :one
 SELECT jsonb_build_object(
     'vehicle_id', vehicle_id,
@@ -16,11 +11,6 @@ SELECT jsonb_build_object(
 )
 FROM reminder_configs
 WHERE account_id = $1 AND id = $2;
-
--- name: ReminderConfigUsesPartType :one
-SELECT EXISTS (
-    SELECT 1 FROM reminder_configs WHERE account_id = $1 AND id = $2 AND part_type_id = $3
-);
 
 -- name: LockReminderConfigForUpdate :one
 -- Row lock used to serialize concurrent mutations of the same reminder

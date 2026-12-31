@@ -9,7 +9,6 @@ const (
 	accountSessionsPrefix = "account_sessions:"
 	tokenPrefix           = "token:"
 	tokenIndexPrefix      = "token_index:"
-	oauthStatePrefix      = "oauth_state:"
 )
 
 func sessionKey(sessionID string) string {
@@ -26,8 +25,4 @@ func tokenKey(kind, tokenHashHex string) string {
 
 func tokenIndexKey(kind, accountID string) string {
 	return tokenIndexPrefix + kind + ":" + accountID
-}
-
-func oauthStateKey(state string) string {
-	return oauthStatePrefix + state
 }

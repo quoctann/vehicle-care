@@ -1,4 +1,5 @@
 import { db } from '@/data/db';
+import { ENTITY_TABLES } from '@/data/entityRegistry';
 import {
   captureSyncSession,
   assertCurrentSyncSession,
@@ -10,15 +11,7 @@ import {
 import { pullChanges } from './pull';
 import { useSyncStore } from '@/stores/useSyncStore';
 import { withAccountSyncLock } from './accountLock';
-
-const ENTITY_TABLES = [
-  db.vehicles,
-  db.reminderConfigs,
-  db.odometerLogs,
-  db.fuelLogs,
-  db.serviceLogs,
-  db.partTypes,
-] as const;
+import { SyncUpdateRequiredError } from './updateRequired';
 
 async function performRestore(context: SyncSessionContext, resumeOnly = false): Promise<void> {
   const { accountId } = context;
@@ -77,13 +70,17 @@ async function performRestore(context: SyncSessionContext, resumeOnly = false): 
   } catch (error) {
     if (!isCurrentSyncSession(context)) throw error;
     const message = error instanceof Error ? error.message : 'Restore failed';
+    const updateRequired = error instanceof SyncUpdateRequiredError;
     await updateSyncMetadata(context, {
       operation: 'restore_failed',
       lastSyncError: message,
-      lastSyncFailureKind: 'retryable',
+      lastSyncFailureKind: updateRequired ? 'update_required' : 'retryable',
       bootstrapState: 'bootstrapping',
     }).catch(() => undefined);
-    if (isCurrentSyncSession(context)) useSyncStore.getState().setRetryable(message);
+    if (isCurrentSyncSession(context)) {
+      if (updateRequired) useSyncStore.getState().setUpdateRequired(message);
+      else useSyncStore.getState().setRetryable(message);
+    }
     await expireSyncSession(error, context);
     throw error;
   }

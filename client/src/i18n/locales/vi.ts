@@ -20,6 +20,9 @@ export const vi = {
       updateConfirm:
         'Cập nhật sẽ tải lại trang và có thể làm mất dữ liệu chưa lưu. Bạn có muốn tiếp tục?',
       update: 'Cập nhật',
+      loadingPage: 'Đang tải...',
+      pageLoadFailed: 'Chưa tải được trang này. Hãy kiểm tra kết nối rồi tải lại.',
+      reloadPage: 'Tải lại trang',
     },
     auth: {
       appName: 'XẾ IU',
@@ -398,6 +401,7 @@ export const vi = {
       blockedReason: 'Thay đổi này bị server từ chối.',
       repairPayload: 'Payload đã sửa',
       repair: 'Sửa và tiếp tục',
+      repairFailed: 'Chưa thể lưu bản sửa. Hãy kiểm tra lại nội dung.',
       restoreFromServer: 'Khôi phục từ server',
       restoreConfirm:
         'Các thay đổi local chưa đồng bộ sẽ bị xóa và dữ liệu sẽ được tải lại từ server. Tiếp tục?',
@@ -408,6 +412,10 @@ export const vi = {
       restoreFailedDescription:
         'Dữ liệu đã tải được giữ lại. Hãy thử tiếp tục từ trang gần nhất khi có kết nối.',
       resumeRestore: 'Tiếp tục khôi phục',
+      updateRequired: 'Cần cập nhật ứng dụng',
+      updateRequiredDescription:
+        'Tài khoản có dữ liệu từ phiên bản mới hơn. Hãy cập nhật ứng dụng để tiếp tục đồng bộ. Dữ liệu trên máy vẫn được giữ nguyên.',
+      updateApp: 'Cập nhật ứng dụng',
     },
     errors: {
       auth_invalid: 'Email hoặc mật khẩu không chính xác.',

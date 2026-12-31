@@ -11,7 +11,7 @@ export default mergeConfig(
         include: [
           'src/api/contract.types.ts',
           'src/data/db.ts',
-          'src/data/entityTable.ts',
+          'src/data/entityRegistry.ts',
           'src/data/mappers.ts',
           'src/data/outbox.ts',
           'src/sync/push.ts',

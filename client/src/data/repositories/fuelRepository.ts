@@ -2,10 +2,21 @@ import { generateId } from '@/lib/uuid';
 import { isValidLiters, isValidNote, validateOdometerReading } from '@/domain/validation';
 import type { FuelLog, OdometerLog } from '@/domain/types';
 import { db } from '../db';
-import { fuelLogToPayload, odometerLogToPayload } from '../mappers';
-import { enqueueMutation } from '../outbox';
+import { enqueueEntity, patchEntity } from './entityWrites';
 import { assertVehicleOwned } from './ownership';
 import { isValidCost } from '@/domain/cost';
+
+function assertValidFuelFields(
+  fields: Partial<Pick<FuelLog, 'recordedAt' | 'liters' | 'cost' | 'note'>>,
+): void {
+  if (!isValidNote(fields.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
+  if (fields.liters != null && !isValidLiters(fields.liters))
+    throw new Error('Fuel amount must be greater than 0 and at most 9999.99.');
+  if (fields.cost != null && !isValidCost(fields.cost))
+    throw new Error('Fuel cost must be between 0 and 99999999.99 with at most two decimals.');
+  if (fields.recordedAt && Number.isNaN(Date.parse(fields.recordedAt)))
+    throw new Error('Recorded time is invalid.');
+}
 
 /**
  * B4: 1 lần đổ xăng KHÔNG bắt buộc nhập KM; nếu có, `FuelLog`+`OdometerLog` phải
@@ -22,20 +33,10 @@ export async function addFuelLog(input: {
   odometerKm: number | null;
   isFullTank: boolean;
 }): Promise<{ fuelLog: FuelLog; odometerLog: OdometerLog | null }> {
-  if (!isValidNote(input.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
-  if (input.liters != null && !isValidLiters(input.liters)) {
-    throw new Error('Fuel amount must be greater than 0 and at most 9999.99.');
-  }
-  if (input.cost != null && !isValidCost(input.cost)) {
-    throw new Error('Fuel cost must be between 0 and 99999999.99 with at most two decimals.');
-  }
-  if (input.recordedAt && Number.isNaN(Date.parse(input.recordedAt))) {
-    throw new Error('Recorded time is invalid.');
-  }
-
+  assertValidFuelFields(input);
   if (input.odometerKm != null) {
     const validation = validateOdometerReading(input.odometerKm, null);
-    if (!validation.valid) throw new Error(`Odometer không hợp lệ: ${validation.error}`);
+    if (!validation.valid) throw new Error(`Invalid odometer reading: ${validation.error}`);
   }
 
   const now = new Date().toISOString();
@@ -80,46 +81,14 @@ export async function addFuelLog(input: {
       await assertVehicleOwned(input.accountId, input.vehicleId);
       if (odometerLog) {
         await db.odometerLogs.add(odometerLog);
-        await enqueueMutation({
-          accountId: input.accountId,
-          entityType: 'odometer_log',
-          operation: 'create',
-          entityId: odometerLog.id,
-          payload: odometerLogToPayload(odometerLog),
-        });
+        await enqueueEntity('odometer_log', 'create', odometerLog);
       }
       await db.fuelLogs.add(fuelLog);
-      await enqueueMutation({
-        accountId: input.accountId,
-        entityType: 'fuel_log',
-        operation: 'create',
-        entityId: fuelLog.id,
-        payload: fuelLogToPayload(fuelLog),
-      });
+      await enqueueEntity('fuel_log', 'create', fuelLog);
     },
   );
 
   return { fuelLog, odometerLog };
-}
-
-async function writeFuelLogPatch(
-  accountId: string,
-  id: string,
-  patch: Partial<FuelLog>,
-): Promise<void> {
-  await db.transaction('rw', [db.fuelLogs, db.outbox, db.syncMeta], async () => {
-    const current = await db.fuelLogs.get(id);
-    if (!current || current.accountId !== accountId) throw new Error(`Fuel log not found: ${id}`);
-    const updated: FuelLog = { ...current, ...patch };
-    await db.fuelLogs.put(updated);
-    await enqueueMutation({
-      accountId,
-      entityType: 'fuel_log',
-      operation: 'update',
-      entityId: id,
-      payload: fuelLogToPayload(updated),
-    });
-  });
 }
 
 /** Sửa 1 lần đổ xăng đã ghi (feedback Feature #3) — không cho đổi `vehicleId`. */
@@ -128,17 +97,11 @@ export function updateFuelLog(
   id: string,
   patch: Partial<Pick<FuelLog, 'recordedAt' | 'liters' | 'cost' | 'note' | 'isFullTank'>>,
 ): Promise<void> {
-  if (!isValidNote(patch.note)) throw new Error('Note must not exceed 2000 UTF-8 bytes.');
-  if (patch.liters != null && !isValidLiters(patch.liters))
-    throw new Error('Fuel amount must be greater than 0 and at most 9999.99.');
-  if (patch.cost != null && !isValidCost(patch.cost))
-    throw new Error('Fuel cost must be between 0 and 99999999.99 with at most two decimals.');
-  if (patch.recordedAt && Number.isNaN(Date.parse(patch.recordedAt)))
-    throw new Error('Recorded time is invalid.');
-  return writeFuelLogPatch(accountId, id, patch);
+  assertValidFuelFields(patch);
+  return patchEntity('fuel_log', accountId, id, patch);
 }
 
 /** Tombstone — không xóa vật lý (nhất quán với `vehicleRepository.deleteVehicle`). */
 export function deleteFuelLog(accountId: string, id: string): Promise<void> {
-  return writeFuelLogPatch(accountId, id, { deletedAt: new Date().toISOString() });
+  return patchEntity('fuel_log', accountId, id, { deletedAt: new Date().toISOString() });
 }

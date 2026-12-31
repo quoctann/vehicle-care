@@ -243,3 +243,24 @@ test('service entry picks a part from the dropdown and saves', async ({ page, co
   await expect(page.getByText('Đã lưu lần bảo dưỡng và bắt đầu lại chu kỳ nhắc.')).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/v/${vehicleId}/home$`));
 });
+
+test('a log entry page whose code cannot be fetched recovers with a reload', async ({
+  page,
+  context,
+}) => {
+  await mockAccountBackend(context);
+  const chunk = /\/src\/pages\/LogEntryPage\.tsx/;
+  await page.route(chunk, (route) => route.abort());
+
+  await page.goto('/');
+  await page.waitForURL(new RegExp(`/v/${vehicleId}/home$`), { timeout: 10000 });
+  await page.goto(`/v/${vehicleId}/log-entry`);
+  await expect(page.getByRole('alert')).toContainText('Chưa tải được trang này');
+
+  await page.unroute(chunk);
+  await page.getByRole('button', { name: 'Tải lại trang' }).click();
+  // The dev server transforms this page's modules on demand, slowly under parallel load.
+  await expect(page.getByRole('heading', { name: 'Mục ghi mới' })).toBeVisible({
+    timeout: 20000,
+  });
+});

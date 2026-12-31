@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import type { PullChange, SyncEntityType } from '@/api/contract.types';
 import { db } from '@/data/db';
-import { entityTable } from '@/data/entityTable';
+import { entityTable } from '@/data/entityRegistry';
 import { clearAllTables } from '@/data/testUtils';
 import { applyPulledChange } from './applyChange';
 
