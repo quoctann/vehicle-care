@@ -1,25 +1,40 @@
 SHELL := /bin/bash
+COMPOSE := docker compose -f server/docker-compose.yml
 
-.PHONY: help install dev dev-fe dev-be test test-fe test-be lint lint-fe lint-be build build-fe build-be \
-	dev-infra dev-infra-down dev-infra-logs migrate-up migrate-down migrate-status migrate-create
+.PHONY: help \
+	install dev dev-fe dev-be dev-infra dev-infra-down \
+	dev-observability dev-observability-down dev-be-observed \
+	migrate-up migrate-down migrate-status migrate-create \
+	generate generate-api generate-db \
+	test test-fe test-be test-integration test-e2e \
+	lint lint-fe lint-be build build-fe build-be vuln
 
 help:
 	@printf '%s\n' \
-		'make install        Install frontend and backend dependencies' \
-		'make dev            Run frontend and backend together' \
-		'make dev-fe         Run Vite on http://localhost:5173 (talks to the real backend)' \
-		'make dev-be         Run the Go API on http://localhost:8080' \
-		'make dev-infra      Start Postgres + Redis + Mailpit (local inbox :8025)' \
-		'make dev-infra-down Stop Postgres + Redis + Mailpit' \
-		'make dev-observability Start optional local Grafana LGTM + Alloy' \
-		'make dev-be-observed Run API with telemetry and local JSON log collection' \
-		'make dev-observability-down Stop local LGTM + Alloy without deleting data' \
-		'make migrate-up     Apply database migrations (needs DB_HOST/DB_USER/DB_PASSWORD/DB_NAME)' \
-		'make migrate-create name=<name>  Scaffold a new timestamp-prefixed migration pair' \
-		'make test           Run all tests' \
-		'make test-integration Run PostgreSQL tests; Docker is required (no skips)' \
-		'make lint           Run frontend lint and Go vet' \
-		'make build          Build frontend and backend'
+		'Run' \
+		'  make install                 Install frontend and backend dependencies' \
+		'  make dev                     Run frontend (:5173) and API (:8080); also dev-fe, dev-be' \
+		'  make dev-infra               Start PostgreSQL, Redis and Mailpit (inbox :8025)' \
+		'  make dev-infra-down          Stop them; data is kept' \
+		'' \
+		'Database' \
+		'  make migrate-up              Apply migrations; also migrate-status, migrate-down' \
+		'  make migrate-create name=<n> Create a migration pair' \
+		'' \
+		'Check' \
+		'  make test                    All unit and integration tests; also test-fe, test-be' \
+		'  make test-integration        PostgreSQL tests; fails instead of skipping without Docker' \
+		'  make test-e2e                Browser tests (PLAYWRIGHT_CHANNEL=chrome uses installed Chrome)' \
+		'  make lint                    oxlint and go vet; also lint-fe, lint-be' \
+		'  make build                   Type-check and build; also build-fe, build-be' \
+		'  make vuln                    Scan dependencies for known vulnerabilities' \
+		'' \
+		'Generate' \
+		'  make generate                generate-api (api/openapi.yaml) and generate-db (needs sqlc)' \
+		'' \
+		'Telemetry (optional)' \
+		'  make dev-observability       Start local Grafana (:3000) and Alloy; stop with -down' \
+		'  make dev-be-observed         Run the API with telemetry on'
 
 install:
 	npm ci --prefix client
@@ -39,21 +54,17 @@ dev-be:
 	cd server && go run ./cmd/api
 
 dev-infra:
-	docker compose -f server/docker-compose.yml up -d
+	$(COMPOSE) up -d
 
 dev-infra-down:
-	docker compose -f server/docker-compose.yml down
+	$(COMPOSE) down
 
-dev-infra-logs:
-	docker compose -f server/docker-compose.yml logs -f
-
-.PHONY: dev-observability dev-observability-down dev-be-observed
 dev-observability:
 	mkdir -p -m 700 server/.logs
-	docker compose -f server/docker-compose.yml --profile observability up -d lgtm alloy
+	$(COMPOSE) --profile observability up -d lgtm alloy
 
 dev-observability-down:
-	docker compose -f server/docker-compose.yml --profile observability stop alloy lgtm
+	$(COMPOSE) --profile observability stop alloy lgtm
 
 dev-be-observed:
 	mkdir -p -m 700 server/.logs
@@ -72,6 +83,14 @@ migrate-create:
 	@if [ -z "$(name)" ]; then echo "Usage: make migrate-create name=<migration_name>"; exit 1; fi
 	cd server && go run ./cmd/migrate create "$(name)"
 
+generate: generate-api generate-db
+
+generate-api:
+	npm run generate:api --prefix client
+
+generate-db:
+	cd server && sqlc generate
+
 test: test-fe test-be
 
 test-fe:
@@ -82,18 +101,11 @@ test-fe:
 test-be:
 	cd server && go test -race -count=1 ./...
 
-.PHONY: generate generate-api generate-db
-generate: generate-api generate-db
-
-generate-api:
-	npm run generate:api --prefix client
-
-generate-db:
-	cd server && sqlc generate
-
-.PHONY: test-integration
 test-integration:
 	cd server && REQUIRE_POSTGRES_TESTS=1 go test -race -count=1 ./internal/adapters/postgres/...
+
+test-e2e:
+	npm run test:e2e --prefix client
 
 lint: lint-fe lint-be
 
@@ -110,3 +122,8 @@ build-fe:
 
 build-be:
 	cd server && go build ./...
+
+# npm covers only what ships to users; run `npm audit` in client/ for dev tools.
+vuln:
+	cd server && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	npm audit --omit=dev --prefix client

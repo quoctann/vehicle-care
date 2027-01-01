@@ -61,7 +61,7 @@ The Settings link flow uses the same Google transaction and callback, but it ins
 | Google adapter | `server/internal/adapters/google/provider.go` | OIDC discovery, authorization URL, code exchange, PKCE, and ID-token/claim verification. |
 | Redis adapter | `server/internal/adapters/redis/google.go` | Save and atomically consume short-lived OAuth transactions. |
 | PostgreSQL adapter | `server/internal/adapters/postgres/google.go` | Resolve/create accounts, seed new-account data, and link Google identities. |
-| Composition/configuration | `server/cmd/api/main.go`, `server/internal/platform/config/config.go` | Validate settings, initialize discovery, and inject the provider and shared datasource. |
+| Composition/configuration | `server/cmd/api/main.go`, `server/internal/platform/config/config.go` | Validate settings, initialize discovery, and inject the provider and the stores. |
 | Schema | `server/db/migrations/1792981786_google_identities.up.sql`, `server/db/queries/google_identities.sql` | Persist `(provider, subject)` identity ownership and enforce one Google identity per account. |
 
 ## 4. HTTP API surface
@@ -187,7 +187,7 @@ Relevant environment variables are shown in `.env.example`:
 - `FRONTEND_REDIRECT_URL`: frontend origin used for fixed post-auth redirects. It is different from `FRONTEND_ORIGIN`, which controls CORS.
 - `COOKIE_SECURE`: required in production when Google is enabled. Production redirect URLs must use HTTPS; local HTTP is allowed only for localhost/loopback configuration.
 
-`config.Load` validates these settings. During composition in `server/cmd/api/main.go`, enabled Google authentication performs discovery with a startup deadline; discovery failure prevents API startup. The resulting provider and shared PostgreSQL/Redis datasource are injected into `GoogleService`, then into the HTTP server.
+`config.Load` validates these settings. During composition in `server/cmd/api/main.go`, enabled Google authentication performs discovery with a startup deadline; discovery failure prevents API startup. The resulting provider, the PostgreSQL account store and the Redis store are injected into `GoogleService`, then into the HTTP server.
 
 ## 12. Suggested reading order
 

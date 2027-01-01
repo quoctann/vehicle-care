@@ -1,8 +1,10 @@
 # Vehicle Care — quyết định và hệ thống hiện hành
 
-**Cập nhật: 2026-10-26.** Tài liệu Markdown có thẩm quyền duy nhất trong `.docs/`;
-thay thế các bản contract, tổng hợp, review và plan cũ. Đối chiếu working tree và SQL,
-không coi có code là đã nghiệm thu. Phạm vi kiểm chứng riêng tại mục 9.
+**Cập nhật: 2027-01-01.** Nguồn có thẩm quyền về kiến trúc, quy tắc nghiệp vụ, giao thức
+sync và recovery. Hình dạng request/response nằm ở [`api/openapi.yaml`](../api/openapi.yaml).
+Hai tài liệu đi kèm: [google-oauth.md](google-oauth.md) giải thích luồng Google,
+[adding-endpoints.md](adding-endpoints.md) hướng dẫn thêm endpoint. Có code không có nghĩa
+là đã nghiệm thu; phần chưa kiểm chứng ở mục 9.
 
 ## 1. Phạm vi
 
@@ -44,14 +46,17 @@ Go/Gin → application user/datasync → PostgreSQL (entity/sequence/feed/ACK)
 | Domain | `client/src/domain`: types, validation, datetime, odometer, reminder thuần |
 | Local data | `client/src/data/db.ts`, `mappers.ts`, `outbox.ts`, `repositories`, `queries` |
 | Sync | `client/src/sync`: bootstrap, push/pull/applyChange, autoSync, restore, accountLock/sessionGuard |
-| API/session | `client/src/api/contract.types.ts`, `client.ts`, `client/src/stores/useSessionStore.ts` |
+| API/session | `client/src/api/contract.types.ts` (type sinh từ `api/openapi.yaml`), `client.ts`, `client/src/stores/useSessionStore.ts` |
 | Backend entry | `server/cmd/api`: config, composition, graceful shutdown; `cmd/migrate`: migration CLI |
 | Application | `server/internal/application/{user,datasync}`; port ở `port.go`, không có tầng `internal/ports` |
 | HTTP | `server/internal/adapters/httpapi`: Gin, cookies, CSRF/CORS, errors |
-| Persistence | `server/internal/adapters/postgres`: sqlc typed SQL + sqlx transaction; Redis adapter: session/token |
+| Domain | `server/internal/domain`: type và rule thuần của mutation (từ chối, phát lại ACK, ghép snapshot) |
+| Persistence | `server/internal/adapters/postgres`: `AccountStore` và `SyncStore`, mỗi bên chỉ thấy query của mình; sqlc typed SQL + sqlx transaction. Redis adapter: session/token/Google state/rate limit |
 | SQL | `server/db/{migrations,queries}`, `server/sqlc.yaml`; generated models nằm trong adapter |
 
-Application không phụ thuộc adapter; generated SQL models không vượt boundary.
+Application không phụ thuộc adapter; generated SQL models không vượt boundary. Mỗi service
+chỉ nhận port nó dùng. Rule thuần nằm ở domain, nhưng lock, dedupe, sequence và commit
+nguyên tử ở lại transaction PostgreSQL: tách chúng ra sẽ mất bảo đảm không ghi trùng.
 Frontend domain không phụ thuộc DOM/DB; store UI mỏng, entity ở IndexedDB.
 Wire snake_case, domain/local camelCase qua mapper. UI dùng i18n, semantic theme tokens;
 alias `@/` là `client/src`. TypeScript dùng const-derived types thay enum runtime.
@@ -89,19 +94,12 @@ PartType seed có UUID riêng từng account, không dùng ID global cố địn
 ### 3.2. Sáu payload snapshot hiện hành
 
 Business payload **toàn bản ghi, không phải patch**; IDs/type/operation ở envelope,
-server metadata không do client tự gán. `T?` dưới đây nghĩa `T | null` (outgoing TS
-vẫn khai báo đầy đủ nullable keys). Khi update, **key vắng mặt** giữ giá trị đang lưu
+server metadata không do client tự gán. Client phải gửi đủ mọi key, kể cả null. Khi update, **key vắng mặt** giữ giá trị đang lưu
 (client cũ chưa biết field đó), còn `null` tường minh vẫn xóa giá trị.
 Timestamp RFC3339 lưu UTC; date `YYYY-MM-DD`.
 
-| `entity_type` | Payload |
-|---|---|
-| `vehicle` | `name: string`, `plate_number: string?`, `archived_at: timestamp?`, `deleted_at: timestamp?`, `due_soon_ratio: number?` |
-| `reminder_config` | `vehicle_id: UUID`, `part_type_id: UUID`, `interval_km: number?`, `interval_days: integer?`, `baseline_odometer_km: number?`, `baseline_date: date?`, `enabled: boolean`, `deleted_at: timestamp?` |
-| `odometer_log` | `vehicle_id: UUID`, `odometer_km: number`, `recorded_at: timestamp`, `source: "manual" | "fuel"`, `note: string?` |
-| `fuel_log` | `vehicle_id: UUID`, `recorded_at: timestamp`, `liters: number?`, `cost: number?`, `note: string?`, `odometer_log_id: UUID?`, `is_full_tank: boolean`, `deleted_at: timestamp?` |
-| `service_log` | `vehicle_id: UUID`, `part_type_id: UUID`, `serviced_at: timestamp`, `odometer_km_snapshot: number?`, `cost: number?`, `note: string?`, `deleted_at: timestamp?` |
-| `part_type` | `code: string`, `name: string`, `display_order: integer`, `active: boolean` |
+Field và kiểu của sáu payload: các schema `*Payload` trong
+[`api/openapi.yaml`](../api/openapi.yaml).
 
 Ràng buộc (đối chiếu `application/datasync/payloads.go` và baseline SQL):
 
@@ -228,37 +226,18 @@ limiter lỗi trả 503 `internal_error`; Google start redirect `unavailable` tr
 hai trường hợp. Callback không tiêu quota IP, nhưng phải consume state hợp lệ trước
 mọi token exchange hoặc ghi danh tính.
 
-Account response chung:
+Endpoint, request, response và status: [`api/openapi.yaml`](../api/openapi.yaml). Sửa file
+này trước, chạy `make generate-api`, rồi sửa code; test Go `TestHandlersMatchOpenAPI` và
+`tsc` bắt phần lệch. Quy tắc mà schema không diễn tả được:
 
-```json
-{"account":{"id":"<UUID>","email":"user@example.com","name":null,"timezone":"UTC+07:00","email_verified":false}}
-```
+- Signup tạo phiên ngay; email trùng trả 409 `validation_failed`. Sai email hay sai mật
+  khẩu đều trả cùng một 401.
+- Resend/forgot luôn trả `{}`. Reset vô hiệu mọi phiên của account và không tự login.
+- Google start/callback là điều hướng toàn trang, không dùng fetch.
+- `expected_account_id` chỉ phát hiện tab cũ, không cấp quyền.
 
-| Endpoint | Request | Thành công / lưu ý |
-|---|---|---|
-| `POST /auth/signup` | `{email,password,name?}` | 201 `{status:"verification_required",email}`, hai cookie; email trùng 409 validation_failed |
-| `POST /auth/login` | `{email,password}` | 200 account + cookie; sai credentials 401 auth_invalid chung |
-| `POST /auth/verify-email` | `{token}` | 200 `{status:"verified"}`; token sai/hết hạn 400 |
-| `POST /auth/verify-email/resend` | `{email}` | 200 `{}` generic; chỉ gửi cho account chưa verified |
-| `POST /auth/password/forgot` | `{email}` | 200 `{}` generic; chỉ gửi cho account có password |
-| `POST /auth/password/reset` | `{token,new_password}` | 200 `{status:"reset"}`, vô hiệu mọi session của account được reset; không tự login |
-| `GET /auth/google/start` | — | Redirect toàn trang tới Google; không dùng fetch |
-| `GET /auth/google/callback` | `code,state` hoặc lỗi provider | Xác minh OIDC, tạo session hiện có rồi redirect về frontend; không chuyển token sang client |
-| `GET /auth/google/status` | cookie + `?expected_account_id=<account ID>` | `{enabled,linked,has_password}` cho Settings; thiếu precondition 400, account khác phiên 409 |
-| `POST /auth/google/link` | `{password,expected_account_id}` + cookie/CSRF | Xác thực lại password; trả `{authorization_url}` để điều hướng toàn trang |
-| `GET /auth/session` | cookie | 200 account; thiếu/hết phiên 401 session_expired |
-| `POST /auth/logout` | cookie + CSRF | 204, xóa session/cookie |
-| `POST /account/timezone` | `{timezone,expected_account_id?}` + cookie/CSRF | 200 account; timezone sai 400; stale expected account 409 trước write |
-| `POST /devices/register` | `{expected_account_id,device_id,platform,app_version}` + cookie/CSRF | 200 `{account_id,device_id,registered_at}`, device UUID |
-| `GET /part-types` | cookie | 200 `{part_types:[...]}` toàn catalog account kể cả inactive, chỉ đọc phụ trợ |
-
-PartType DTO: `id,code,name,display_order,active,account_id,server_seq,server_synced_at`.
 Verification token TTL 24 giờ, reset 30 phút, single-use; token mới thay token cũ
 cùng mục đích/account. Token lưu dạng hash trong Redis, không trả token qua HTTP API.
-
-```json
-{"error":{"code":"validation_failed","message":"...","retryable":false,"request_id":"req_..."}}
-```
 
 | Error code | HTTP / retryable |
 |---|---|
@@ -524,7 +503,7 @@ tooltip trạng thái sync và ở phần sửa mutation blocked.
 
 ## 8. Local, migration, deploy và reset
 
-Go 1.25.11, Node 22+, npm, GNU Make/Bash; Docker Compose cho PG/Redis/Mailpit, Docker cho testcontainers.
+Go 1.27.5, Node 22, npm, GNU Make/Bash; Docker Compose cho PG/Redis/Mailpit, Docker cho testcontainers.
 
 ```bash
 make install
@@ -643,11 +622,16 @@ dashboard mặc định lọc log `vehicle-care-api` cần đổi theo tên serv
 `make dev-observability-down` dừng collector/backend, không xóa volume.
 
 Production dùng LGTM/Alloy được vận hành riêng, không dùng all-in-one dev image.
+`server/observability/config.alloy` chỉ phục vụ local và smoke test. Cấu hình production nằm
+ở `quoctann/pisces-infra`: Alloy đọc stdout của pod, chỉ tách `trace_id`/`span_id` từ JSON và
+lấy `service_name` từ nhãn Kubernetes. Vì vậy `level` không phải stream label ở production;
+lọc bằng `| json | level="error"`.
 Collect JSON stdout bằng agent hiện có; `LOG_FILE` chỉ tiện local và không có
 rotation nội bộ, cần retention/logrotate hoặc tắt file output khi chạy lâu.
-Logger ở `platform/logging`: có request context thì dùng `TraceDebug/TraceInfo/TraceWarn/
-TraceError(ctx, ...)` để tự gắn `request_id`, `trace_id`, `span_id`; `Debug/Info/Warn/
-Error` chỉ cho vòng đời process. `LOG_LEVEL` nhận `debug|info|warn|error`, giá trị khác
+Code chỉ phụ thuộc `*slog.Logger` của thư viện chuẩn; `platform/logging` cấu hình định dạng.
+Có request context thì dùng `InfoContext/WarnContext/ErrorContext/LogAttrs(ctx, ...)` để tự
+gắn `request_id`, `trace_id`, `span_id`; bản không context chỉ cho vòng đời process.
+`LOG_LEVEL` nhận `debug|info|warn|error`, giá trị khác
 fail startup; để trống là `info` ở production, `debug` ở nơi khác. HTTP 5xx ghi mức
 `error`, health thành công mức `debug`. Log không sampling nên lỗi lặp không bị mất.
 `trace_id` chỉ có khi `OTEL_ENABLED=true` hoặc client gửi `traceparent`; production dùng
@@ -768,118 +752,21 @@ python3 server/tests/mail-flow/smoke.py
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --config playwright.pwa.config.ts
 ```
 
-**Báo cáo token bucket/LGTM 26/10/2026:** Redis token bucket dùng chung replica,
-quota API/auth riêng, Retry-After và fail-closed đã triển khai. OTLP HTTP traces/
-metrics, PostgreSQL/Redis child spans, JSON trace-correlated logs qua Alloy→Loki,
-dev LGTM profile và dashboard đã có. Smoke `server/tests/observability/smoke.py`
-pass với backend/PG/Redis/LGTM/Alloy thật: 429, health miễn quota, tên metrics đúng
-dashboard, Tempo/Loki correlation và redaction canary. Exporter diagnostics được
-sanitize; caller không thể override sampling bằng sampled flag của remote parent.
+Phạm vi của từng lớp:
 
-`make lint-be build-be` pass; race tests phần thay đổi pass, kể cả shutdown đợi
-request đang chạy. `make test-be` **chưa xanh toàn bộ**: test có sẵn
-`TestGoogleSignupRollsBackFailedSeedAndInvalidIdentity` fail `empty subject accepted`.
-Đã reproduce cùng lỗi tại clean worktree của HEAD gốc `1b17aa5`; không sửa Google
-identity/schema ngoài scope. Toàn bộ Go suite còn lại pass khi dùng
-`go test -race -coverprofile=... -skip '^TestGoogleSignupRollsBackFailedSeedAndInvalidIdentity$' ./...`.
-Coverage statements tập logic mới (HTTP/Redis limiter, HTTP/dependency telemetry,
-config mới, logging và observability init): **188/192 = 97,92%**; không phải coverage
-toàn backend. Không thay frontend, sync/outbox payload, migration hay prototype HTML.
-Production collector/TLS/auth/retention và load tuning vẫn cần nghiệm thu riêng.
+- `make test`: unit test hai phía, handler thật đối chiếu OpenAPI, PostgreSQL/Redis thật
+  qua testcontainers. Vitest sync-flow mock HTTP.
+- Playwright E2E: API mock, service worker bị chặn. Không chứng minh backend thật.
+- PWA E2E: worker thật, không có backend thật.
+- Smoke nginx, mail và observability: container dùng một lần, không đụng dữ liệu local.
+- Gate coverage ≥80% chỉ tính các file trong `client/vitest.contract.config.ts`.
 
-**Báo cáo email verification/reset 26/10/2026:** SMTP plain-text + HTML, Mailpit local,
-route public verify/reset, recovery generic có response budget và auth-version
-hardening đã triển khai. `make lint`, `make build`, `make test` (348 frontend tests,
-toàn bộ Go `-race`) và `make test-integration` PostgreSQL bắt buộc đều pass. Smoke
-`server/tests/mail-flow/smoke.py` pass delivery SMTP thật, fragment link, replay,
-password mới/cũ, nhiều phiên cũ và bảo toàn cookie/phiên account khác.
-Chrome Playwright chạy tuần tự sau Docker đạt **19/19**, gồm 4 test UI email mới;
-browser dùng API mock, không thay cho smoke SMTP thật.
-Contract coverage pass: statements 91,70%, branches 86,30%, lines 93,82%.
-Coverage riêng 6 file UI/helper/hook email: statements 99,29%, branches 98,85%,
-functions/lines 100%; không coi đây là coverage toàn frontend hoặc toàn session store.
-Review Go, database, frontend và security không còn finding medium+ trong phạm vi
-thay đổi. Prototype HTML và sync/outbox contract giữ nguyên. SMTP production/provider
-Internet vẫn cần nghiệm thu staging; Mailpit không chứng minh inbox/spam thật.
+Không chạy Playwright cùng lúc với test dùng Docker: Docker tạo network có thể gây
+`ERR_NETWORK_CHANGED`. Playwright cần `npx playwright install chromium ffmpeg` trong
+`client/`, hoặc `PLAYWRIGHT_CHANNEL=chrome` kèm `npx playwright install ffmpeg`.
 
-**Báo cáo Google OAuth 26/10/2026:** login/signup và Settings link có password
-reauth đã triển khai; không auto-link email, không sửa sync/outbox hoặc prototype HTML.
-`make lint`, `make build`, frontend 325 tests và toàn bộ Go `-race` pass;
-`make test-integration` pass PostgreSQL bắt buộc, Redis integration thật pass trong
-Go suite. Chrome E2E mock toàn bộ 15/15 pass khi chạy tuần tự; lỗi mạng tải module
-ở lượt chạy song song trước đó không được coi là lỗi OAuth hay bỏ qua kiểm thử.
-Lượt kiểm tra cuối chạy browser đồng thời Docker testcontainers có 3 test cũ lỗi,
-trace cả ba có `ERR_NETWORK_CHANGED` khi tải module; rerun riêng browser sau Docker
-đạt 15/15. Không chạy hai nhóm này đồng thời trong môi trường hiện tại.
-Nginx thật smoke pass cả callback thành công và upstream 502; kiểm tra cả stdout/stderr
-không chứa code/state. Review Go, client, DB và security không còn finding medium+.
+Chưa nghiệm thu thủ công hoặc trên môi trường thật:
 
-Coverage tập Google mới: frontend 98.98% statements / 96.20% branches / 100% functions
-trên `googleAuth.ts`, `googleAccount.ts`, `useGoogleCallback.ts`, `GoogleAccountCard.tsx`;
-Go 89.73% statements (297/331) trên năm file implementation Google application,
-provider, HTTP, Redis và PostgreSQL. Đây **không phải coverage toàn source ≥80%**.
-Contract gate vẫn 91.70% statements / 86.30% branches / 100% functions / 93.82% lines.
-Google thật, branding/consent và cookie topology staging chưa nghiệm thu vì chưa có
-credentials; Chrome mock và fake OIDC issuer/JWKS không thay bước đó.
-
-**Báo cáo phiên 2026-10-25–26 (client review fixes):** register/push/pull đã có required
-expected-account precondition, success response identity và client runtime check;
-sync/restore có generation/transaction guards và stale-safe 401 cleanup. HTTP tests
-kiểm tra server enforcement; two-tab browser test dùng shared cookies thật nhưng mock
-API, không được gọi là real-backend sync nghiệm thu.
-
-`make lint`, `make build`, `make test` (frontend 283 tests và toàn bộ Go `-race`) pass;
-`make test-integration` pass PostgreSQL bắt buộc với Docker. Contract gate đạt 91.70%
-statements / 86.30% branches / 100% functions / 93.82% lines trên tập file được chọn.
-Chrome E2E 7/7 pass: 2 sync và 5 native numeric-input cases cho tạo/sửa reminder,
-bao gồm `1e` có value rỗng nhưng `badInput=true`, không ghi state khi reject và save
-được sau sửa input. PWA production A/B worker 1/1 pass, cả hai tab đã nhận prompt
-trước khi chỉ một tab đồng ý, tab còn lại giữ draft/document. Nginx thật smoke pass
-method/path/query/body/headers, upstream status/JSON và SPA/assets fallback.
-
-Sliding cookie renewal và rủi ro response cookie đến sai thứ tự được **giữ theo lựa
-chọn chủ dự án**, xem mục 5; không tuyên bố đã loại mọi race auth xuyên tab. Default
-Playwright Chromium chưa có trong môi trường này, dùng Chrome hệ thống; iOS chưa test.
-Ba Fast Refresh warnings, bundle-size warning và React dev script warning còn hiện hữu.
-
-**Báo cáo phiên 2026-10-19:** frontend 154 tests pass (baseline đầu phiên 112), gồm
-negative type checks trong build và regression upgrade IndexedDB v4→v9. `make lint build`,
-full `go test -race ./...` và `make test-integration` với PostgreSQL thật đều pass.
-Full Go race lượt đầu vượt timeout 120 giây; rerun với giới hạn dài hơn pass.
-Ba Fast Refresh warnings và bundle-size warning hiện hữu còn giữ.
-
-Gate `test:coverage:contracts` đạt 92.43% statements, 84.73% branches, 100% functions,
-94.52% lines cho contract/persistence/push đã chọn (config `client/vitest.contract.config.ts`).
-Gate yêu cầu ≥80% mỗi metric toàn tập chọn; **không tuyên bố toàn source 80%**.
-Script coverage timezone cũ trỏ config không tồn tại đã được thay bằng gate này,
-không phải một gate timezone chuyên biệt. Vitest sync-flow dùng HTTP mock.
-
-Chromium E2E có config/project và một flow API-mocked: login/cookie/CSRF, bootstrap,
-tạo xe offline, IndexedDB còn sau reload online, lỗi push retryable giữ envelope,
-explicit retry cùng ID/payload/device, push trước pull và queue/cursor sau ACK.
-Payload push được so đúng snapshot outbox; tên canonical từ pull được kiểm tra ở
-IndexedDB và UI ngay cả khi seq bằng ACK.
-Stability run 5/5 pass trên Google Chrome hệ thống (`PLAYWRIGHT_CHANNEL=chrome`);
-đây không phải real-backend, PWA offline navigation, multi-tab hay iOS acceptance.
-Service worker bị chặn trong test để isolate API mocks.
-React vẫn cảnh báo script tag trong dev; không coi E2E pass là đã xử lý cảnh báo đó.
-
-Playwright mặc định dùng Chromium bundle: `cd client && npx playwright install chromium`;
-cài FFmpeg nếu môi trường chưa có để ghi video. Hoặc chạy từ root:
-`PLAYWRIGHT_CHANNEL=chrome npm run test:e2e --prefix client` khi đã có Google Chrome.
-Artifacts ở `client/playwright-report` và `client/test-results` (gitignored).
-
-**Lịch sử, không bằng chứng working tree hiện tại:** review 23/09 ghi 64 rồi 80 tests,
-PG integration skip/không start Docker; báo cáo 06/10 ghi 85 frontend tests,
-Go race/lint và PG Docker integration gồm baseline up/down thành công. Chưa có
-nghiệm thu toàn diện real-backend multi-tab/auth races, iOS hoặc load benchmark.
-Phiên 25–26/10 bổ sung phạm vi Chrome multi-tab/mock sync, numeric inputs và PWA
-worker thật như trên; không thay bằng nghiệm thu toàn diện real-backend/auth/iOS.
-
-Checklist trước đóng thay đổi/phát hành:
-
-- [x] Full unit/integration test, lint/build và PG bắt buộc trên snapshot client-review
-  25–26/10 báo cáo ở trên; không dùng kết quả này thay kiểm chứng thay đổi OAuth.
 - [ ] Google thật trên staging: credentials, consent, callback, cookie và liên kết
   account; **chưa nghiệm thu vì chưa có Google Client ID/Secret trong phiên triển khai**.
 - [ ] Google account mới có đúng một identity/account/catalog; callback đồng thời
@@ -897,7 +784,7 @@ Checklist trước đóng thay đổi/phát hành:
 - [ ] Concurrent reminder cùng scope hội tụ; inactive PartType reference offline hợp lệ.
 - [ ] Fuel/Service edit/delete nhất quán history/cost/reminder, không cascade KM.
 - [ ] Timezone online save/cache failure/stale tab, ngày lịch/tháng chi phí đúng offset.
-- [ ] Security: auth/CSRF/ownership/secrets/logs; rate limiting trước public release.
+- [ ] SMTP production: TLS, SPF/DKIM/DMARC và thư không vào spam.
 
 ## 10. Bài học review và đề xuất chưa triển khai
 
@@ -923,20 +810,3 @@ chưa API/UI hay restore file. Email reminder tương lai chỉ dùng dữ liệ
 idempotency theo mốc đến hạn. Google OAuth có contract riêng tại mục 5.1; nghiệm thu
 provider thật trên staging vẫn bắt buộc. Đề xuất không
 thay contract hiện hành và không cho phép tự reset/sửa migration đã áp dụng.
-
-## 11. Inventory hợp nhất tài liệu
-
-Đã đọc đủ chín Markdown trước khi xóa bản trùng; nội dung hữu ích được ánh xạ như sau.
-Ví dụ lỗi thời không giữ như contract hiện tại; báo cáo kiểm chứng chỉ giữ dạng lịch sử.
-
-| Nguồn cũ | Đích trong tài liệu này |
-|---|---|
-| `decision.md` | 1, 3–7, 10: phạm vi, seed, entity, reminder, timezone, sync và export tương lai |
-| `architecture.md` | 2, 6, 8: hexagonal ports, sqlc/sqlx, transaction, migration/deploy |
-| `sync-api-contract.md` | 3, 5–7: payload dictionary/constraints, auth/status, wire hiện hành, security/retry |
-| `system-flow.md` | 2–8: luồng nghiệp vụ, session/timezone guards, sync, recovery, vận hành |
-| `incremental-sync-plan.md` | 6–9: invariants FIFO, trade-off, recovery, manual reset và acceptance |
-| `structure-sync-review.md` | 9–10: F1–F10 lịch sử, regression/QA, performance và các phương án chưa chọn |
-| `tong-quan-de-chot-giai-phap.md` | 1, 3–4, 8–10: giải thích 12 bảng, giới hạn, baseline incompatibility, lịch sử 06/10 |
-| `20260918-consolidate.md` | 1–2, 5, 8–10: layering/conventions, scope cắt, setup, thay mock/store cũ |
-| `note.md` | 3, 6: ý nghĩa account sequence và cursor changefeed |

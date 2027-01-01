@@ -6,7 +6,7 @@ From the repository root:
 python3 server/tests/mail-flow/smoke.py
 ```
 
-Requires Python 3 (stdlib only), Docker with a running daemon, Go 1.25.11
+Requires Python 3 (stdlib only), Docker with a running daemon, the Go version in `server/go.mod`
 (or Go's automatic toolchain download), and network access for images/modules.
 No frontend or existing local services need to run.
 
