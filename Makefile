@@ -77,8 +77,19 @@ test: test-fe test-be
 test-fe:
 	npm run test --prefix client
 
+# -count=1: Go would reuse a cached pass after api/ or testdata/ changes, because
+# both live outside the server module.
 test-be:
-	cd server && go test -race ./...
+	cd server && go test -race -count=1 ./...
+
+.PHONY: generate generate-api generate-db
+generate: generate-api generate-db
+
+generate-api:
+	npm run generate:api --prefix client
+
+generate-db:
+	cd server && sqlc generate
 
 .PHONY: test-integration
 test-integration:

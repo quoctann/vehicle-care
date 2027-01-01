@@ -1,92 +1,40 @@
+import type { components } from './openapi.gen';
+
 /**
- * ĐÂY LÀ HỢP ĐỒNG DÙNG CHUNG FE/BE (nguồn sự thật phía TypeScript).
- *
- * Contract hiện hành được mô tả ở `.docs/decision.md`; thay đổi JSON phải cập nhật
- * cả tài liệu và types. Wire dùng snake_case; domain/Dexie dùng camelCase qua
- * `data/mappers.ts`. TypeScript không thay thế validation JSON tại runtime.
+ * Tên gọi phía client cho contract trong `api/openapi.yaml` (nguồn sự thật dùng chung
+ * FE/BE). Muốn đổi JSON: sửa file yaml rồi chạy `make generate-api`, không khai báo lại
+ * shape ở đây. Wire dùng snake_case; domain/Dexie dùng camelCase qua `data/mappers.ts`.
+ * TypeScript không thay thế validation JSON tại runtime.
  */
+type Schemas = components['schemas'];
+
+/** Giữ danh sách hằng runtime khớp đúng enum trong spec: thừa hay thiếu đều lỗi compile. */
+type Vocabulary<T extends string> = Record<string, T>;
+type SameUnion<A, B> = [A, B] extends [B, A] ? A : never;
+type ValuesOf<T> = T[keyof T];
 
 // MARK: Auth & device
 
-export type AccountDto = {
-  id: string;
-  email: string;
-  name: string | null;
-  timezone: string;
-  email_verified: boolean;
-};
-
-export type SignupRequest = {
-  email: string;
-  password: string;
-  name?: string;
-};
-
-export type SignupResponse = {
-  status: 'verification_required';
-  email: string;
-};
-
-export type VerifyEmailRequest = {
-  token: string;
-};
-
-export type VerifyEmailResponse = {
-  status: 'verified';
-};
-
-export type ResendVerificationRequest = {
-  email: string;
-};
-
-export type LoginRequest = {
-  email: string;
-  password: string;
-};
-
-export type LoginResponse = {
-  account: AccountDto;
-};
-
-export type ForgotPasswordRequest = {
-  email: string;
-};
-
-export type ResetPasswordRequest = {
-  token: string;
-  new_password: string;
-};
-
-export type ResetPasswordResponse = {
-  status: 'reset';
-};
-
+export type AccountDto = Schemas['Account'];
+export type SignupRequest = Schemas['SignupRequest'];
+export type SignupResponse = Schemas['SignupResponse'];
+export type VerifyEmailRequest = Schemas['VerifyEmailRequest'];
+export type VerifyEmailResponse = Schemas['VerifyEmailResponse'];
+export type ResendVerificationRequest = Schemas['EmailRequest'];
+export type LoginRequest = Schemas['LoginRequest'];
+export type LoginResponse = Schemas['AccountResponse'];
+export type ForgotPasswordRequest = Schemas['EmailRequest'];
+export type ResetPasswordRequest = Schemas['ResetPasswordRequest'];
+export type ResetPasswordResponse = Schemas['ResetPasswordResponse'];
 /** 200 = còn phiên hợp lệ; 401 (ApiErrorBody) = chưa đăng nhập/hết hạn. */
-export type SessionResponse = {
-  account: AccountDto;
-};
-
-export type UpdateAccountTimezoneRequest = {
-  timezone: string;
-  expected_account_id?: string;
-};
-
-export type UpdateAccountTimezoneResponse = {
-  account: AccountDto;
-};
-
-export type RegisterDeviceRequest = {
-  expected_account_id: string;
-  device_id: string;
-  platform: string;
-  app_version: string;
-};
-
-export type RegisterDeviceResponse = {
-  account_id: string;
-  device_id: string;
-  registered_at: string;
-};
+export type SessionResponse = Schemas['AccountResponse'];
+export type UpdateAccountTimezoneRequest = Schemas['UpdateAccountTimezoneRequest'];
+export type UpdateAccountTimezoneResponse = Schemas['AccountResponse'];
+export type RegisterDeviceRequest = Schemas['RegisterDeviceRequest'];
+export type RegisterDeviceResponse = Schemas['RegisterDeviceResponse'];
+export type GoogleStatusResponse = Schemas['GoogleStatusResponse'];
+export type GoogleLinkRequest = Schemas['GoogleLinkRequest'];
+export type GoogleLinkResponse = Schemas['GoogleLinkResponse'];
 
 // MARK: Sync
 
@@ -97,140 +45,51 @@ export const SyncEntityType = {
   FuelLog: 'fuel_log',
   ServiceLog: 'service_log',
   PartType: 'part_type',
-} as const;
-export type SyncEntityType = (typeof SyncEntityType)[keyof typeof SyncEntityType];
+} as const satisfies Vocabulary<Schemas['SyncEntityType']>;
+export type SyncEntityType = SameUnion<Schemas['SyncEntityType'], ValuesOf<typeof SyncEntityType>>;
 
-export const SyncOperation = { Create: 'create', Update: 'update' } as const;
-export type SyncOperation = (typeof SyncOperation)[keyof typeof SyncOperation];
+export const SyncOperation = {
+  Create: 'create',
+  Update: 'update',
+} as const satisfies Vocabulary<Schemas['SyncOperation']>;
+export type SyncOperation = SameUnion<Schemas['SyncOperation'], ValuesOf<typeof SyncOperation>>;
 
 // Full outgoing snake_case snapshots. Incoming JSON still needs runtime checks;
 // these types neither validate JSON nor replace the mappers' legacy defaults.
-export type VehiclePayload = {
-  name: string;
-  plate_number: string | null;
-  archived_at: string | null;
-  deleted_at: string | null;
-  due_soon_ratio: number | null;
-};
-
-export type ReminderConfigPayload = {
-  vehicle_id: string;
-  part_type_id: string;
-  interval_km: number | null;
-  interval_days: number | null;
-  baseline_odometer_km: number | null;
-  baseline_date: string | null;
-  enabled: boolean;
-  deleted_at: string | null;
-};
-
-export type OdometerLogPayload = {
-  vehicle_id: string;
-  odometer_km: number;
-  recorded_at: string;
-  note: string | null;
-  source: 'manual' | 'fuel';
-};
-
-export type FuelLogPayload = {
-  vehicle_id: string;
-  recorded_at: string;
-  liters: number | null;
-  cost: number | null;
-  note: string | null;
-  odometer_log_id: string | null;
-  is_full_tank: boolean;
-  deleted_at: string | null;
-};
-
-export type ServiceLogPayload = {
-  vehicle_id: string;
-  part_type_id: string;
-  serviced_at: string;
-  odometer_km_snapshot: number | null;
-  cost: number | null;
-  note: string | null;
-  deleted_at: string | null;
-};
-
-export type PartTypePayload = {
-  /** Open vocabulary: server seed codes and user-created UUID codes. */
-  code: string;
-  name: string;
-  display_order: number;
-  active: boolean;
-};
+export type VehiclePayload = Schemas['VehiclePayload'];
+export type ReminderConfigPayload = Schemas['ReminderConfigPayload'];
+export type OdometerLogPayload = Schemas['OdometerLogPayload'];
+export type FuelLogPayload = Schemas['FuelLogPayload'];
+export type ServiceLogPayload = Schemas['ServiceLogPayload'];
+export type PartTypePayload = Schemas['PartTypePayload'];
 
 export type SyncPayloadMap = {
-  vehicle: VehiclePayload;
-  reminder_config: ReminderConfigPayload;
-  odometer_log: OdometerLogPayload;
-  fuel_log: FuelLogPayload;
-  service_log: ServiceLogPayload;
-  part_type: PartTypePayload;
+  [E in SyncEntityType]: Extract<Schemas['SyncEntity'], { entity_type: E }>['payload'];
 };
 
-export type SyncOperationFor<E extends SyncEntityType> = E extends 'odometer_log'
-  ? typeof SyncOperation.Create
-  : SyncOperation;
+export type SyncOperationFor<E extends SyncEntityType> = Extract<
+  Schemas['SyncEntity'],
+  { entity_type: E }
+>['operation'];
 
-type SyncEntityEnvelope = {
-  [E in SyncEntityType]: {
-    entity_type: E;
-    operation: SyncOperationFor<E>;
-    payload: SyncPayloadMap[E];
-  };
-}[SyncEntityType];
-
-export type PushMutation = SyncEntityEnvelope & {
-  mutation_id: string;
-  entity_id: string;
-};
-
-export type PushRequest = {
-  expected_account_id: string;
-  device_id: string;
-  mutations: PushMutation[];
-};
+export type PushMutation = Schemas['PushMutation'];
+export type PushRequest = Schemas['PushRequest'];
 
 export const MutationResultStatus = {
   Applied: 'applied',
   Duplicate: 'duplicate',
   Rejected: 'rejected',
   RetryableError: 'retryable_error',
-} as const;
-export type MutationResultStatus = (typeof MutationResultStatus)[keyof typeof MutationResultStatus];
+} as const satisfies Vocabulary<Schemas['MutationResultStatus']>;
+export type MutationResultStatus = SameUnion<
+  Schemas['MutationResultStatus'],
+  ValuesOf<typeof MutationResultStatus>
+>;
 
-export type MutationResult = {
-  mutation_id: string;
-  status: MutationResultStatus;
-  server_seq?: number;
-  server_synced_at?: string;
-  error_code?: ApiErrorCode;
-  error_message?: string;
-  retryable?: boolean;
-};
-
-export type PushResponse = {
-  account_id: string;
-  results: MutationResult[];
-};
-
-export type PullChange = SyncEntityEnvelope & {
-  server_seq: number;
-  entity_id: string;
-  server_synced_at: string;
-};
-
-export type PullResponse = {
-  account_id: string;
-  changes: PullChange[];
-  next_cursor: number;
-  until_seq: number;
-  has_more: boolean;
-  /** Chỉ để observability — KHÔNG dùng để xử lý conflict phía client. */
-  server_time: string;
-};
+export type MutationResult = Schemas['MutationResult'];
+export type PushResponse = Schemas['PushResponse'];
+export type PullChange = Schemas['PullChange'];
+export type PullResponse = Schemas['PullResponse'];
 
 // MARK: Part type catalog
 
@@ -238,24 +97,10 @@ export type PullResponse = {
  * Entity mutable thật đi qua push/pull như vehicle. Seed rows cũng có server sequence
  * và changefeed entry; endpoint này chỉ là read-only catalog phụ trợ.
  */
-export type PartTypeDto = {
-  id: string;
-  code: string;
-  name: string;
-  display_order: number;
-  active: boolean;
-  account_id: string;
-  server_seq: number;
-  server_synced_at: string;
-};
+export type PartTypeDto = Schemas['PartType'];
+export type PartTypesResponse = Schemas['PartTypesResponse'];
 
-export type PartTypesResponse = {
-  part_types: PartTypeDto[];
-};
-
-//
 // MARK: Errors
-//
 
 export const ApiErrorCode = {
   AuthInvalid: 'auth_invalid',
@@ -264,28 +109,7 @@ export const ApiErrorCode = {
   OwnershipInvalid: 'ownership_invalid',
   RateLimited: 'rate_limited',
   InternalError: 'internal_error',
-} as const;
-export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode];
+} as const satisfies Vocabulary<Schemas['ApiErrorCode']>;
+export type ApiErrorCode = SameUnion<Schemas['ApiErrorCode'], ValuesOf<typeof ApiErrorCode>>;
 
-export type ApiErrorBody = {
-  error: {
-    code: ApiErrorCode;
-    message: string;
-    retryable: boolean;
-    request_id: string;
-  };
-};
-export interface GoogleStatusResponse {
-  enabled: boolean;
-  linked: boolean;
-  has_password: boolean;
-}
-
-export interface GoogleLinkRequest {
-  password: string;
-  expected_account_id: string;
-}
-
-export interface GoogleLinkResponse {
-  authorization_url: string;
-}
+export type ApiErrorBody = Schemas['ApiError'];
