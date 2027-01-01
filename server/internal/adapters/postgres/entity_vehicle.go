@@ -6,6 +6,7 @@ import (
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
+	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
 
 type vehicleSnapshot struct{ datasync.VehiclePayload }
@@ -21,11 +22,11 @@ var vehicleHandler = entityHandler{
 	},
 }
 
-func (s vehicleSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*rejection, error) {
+func (s vehicleSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*domain.Rejection, error) {
 	return nil, nil // a vehicle references nothing but its account
 }
 
-func (s vehicleSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
+func (s vehicleSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*domain.Rejection, error) {
 	if err := m.queries.UpsertVehicle(ctx, syncdb.UpsertVehicleParams{
 		AccountID:      m.accountID,
 		ID:             m.mutation.EntityID,

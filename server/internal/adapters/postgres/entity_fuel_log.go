@@ -22,7 +22,7 @@ var fuelLogHandler = entityHandler{
 	},
 }
 
-func (s fuelLogSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*rejection, error) {
+func (s fuelLogSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*domain.Rejection, error) {
 	if refused, err := m.checkVehicle(ctx, s.VehicleID); refused != nil || err != nil {
 		return refused, err
 	}
@@ -38,12 +38,12 @@ func (s fuelLogSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*r
 		return nil, fmt.Errorf("check fuel odometer vehicle: %w", err)
 	}
 	if !exists {
-		return &rejection{domain.MutationErrorValidation, "Odometer reading does not belong to this vehicle."}, nil
+		return &domain.RejectForeignReading, nil
 	}
 	return nil, nil
 }
 
-func (s fuelLogSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
+func (s fuelLogSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*domain.Rejection, error) {
 	if err := m.queries.UpsertFuelLog(ctx, syncdb.UpsertFuelLogParams{
 		AccountID:      m.accountID,
 		ID:             m.mutation.EntityID,

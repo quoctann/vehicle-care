@@ -80,6 +80,10 @@ func (p ReminderConfigPayload) valid() bool {
 		isUpTo(p.BaselineOdometerKm, maxKilometers)
 }
 
+// ClaimsScope reports whether this reminder is the one allowed per vehicle and
+// part type. A disabled reminder still is; a deleted one is not.
+func (p ReminderConfigPayload) ClaimsScope() bool { return p.DeletedAt == nil }
+
 type OdometerLogPayload struct {
 	VehicleID  string
 	OdometerKm float64

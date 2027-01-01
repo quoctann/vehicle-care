@@ -49,14 +49,13 @@ func (s *Service) Push(ctx context.Context, accountID string, deviceID string, m
 	results := make([]domain.MutationResult, 0, len(mutations))
 	for _, mutation := range mutations {
 		if code, message := validateMutation(mutation); message != "" {
-			results = append(results, rejected(mutation.MutationID, code, message))
+			results = append(results, mutation.Rejected(domain.Rejection{Code: code, Message: message}))
 			break
 		}
 
 		result := s.ports.ApplyMutation(ctx, accountID, deviceID, mutation, s.now())
 		if result == nil {
-			retryable := true
-			results = append(results, domain.MutationResult{MutationID: mutation.MutationID, Status: domain.StatusRetryableError, ErrorCode: domain.MutationErrorInternal, ErrorMessage: "Temporary storage failure. Please retry.", Retryable: &retryable})
+			results = append(results, mutation.TemporarilyFailed())
 			break
 		}
 		results = append(results, *result)
@@ -104,11 +103,6 @@ func (s *Service) ListPartTypes(ctx context.Context, accountID string) ([]domain
 		values = append(values, *partType)
 	}
 	return values, nil
-}
-
-func rejected(mutationID string, code domain.MutationErrorCode, message string) domain.MutationResult {
-	retryable := false
-	return domain.MutationResult{MutationID: mutationID, Status: domain.StatusRejected, ErrorCode: code, ErrorMessage: message, Retryable: &retryable}
 }
 
 func validation(message string) error {

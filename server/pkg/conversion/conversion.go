@@ -19,7 +19,3 @@ func Unmarshal(data []byte) (map[string]any, error) {
 	}
 	return out, nil
 }
-
-func ToPointer[T any](value T) *T {
-	return &value
-}

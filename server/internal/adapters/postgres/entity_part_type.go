@@ -23,14 +23,14 @@ var partTypeHandler = entityHandler{
 	mayReject: true,
 }
 
-func (s partTypeSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*rejection, error) {
+func (s partTypeSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*domain.Rejection, error) {
 	if m.mutation.Operation != domain.OperationUpdate {
 		return nil, nil
 	}
 	return m.checkPartType(ctx, m.mutation.EntityID)
 }
 
-func (s partTypeSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
+func (s partTypeSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*domain.Rejection, error) {
 	// Custom creates require code == entityID; seeded updates keep their template
 	// code. IDs are unique across accounts, so another account's row is not updated.
 	rows, err := m.queries.UpsertPartType(ctx, syncdb.UpsertPartTypeParams{
@@ -47,7 +47,7 @@ func (s partTypeSnapshot) write(ctx context.Context, m *mutationTx, version rowV
 		return nil, fmt.Errorf("upsert part_type: %w", err)
 	}
 	if rows != 1 {
-		return &rejection{domain.MutationErrorOwnership, "Part type does not belong to this account."}, nil
+		return &domain.RejectForeignPartType, nil
 	}
 	return nil, nil
 }

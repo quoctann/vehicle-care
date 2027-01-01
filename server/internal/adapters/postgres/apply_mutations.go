@@ -22,21 +22,20 @@ func (s *SyncStore) ApplyMutation(ctx context.Context, accountID string, deviceI
 	if err != nil {
 		if isTerminalMutationErr(err) {
 			s.logMutationFailure(ctx, mutation, domain.StatusRejected, err)
-			return &domain.MutationResult{
-				MutationID:   mutation.MutationID,
-				Status:       domain.StatusRejected,
-				ErrorCode:    domain.MutationErrorValidation,
-				ErrorMessage: "Mutation violates a database constraint.",
-				Retryable:    conv.ToPointer(false),
-			}
+			refused := mutation.Rejected(rejectConstraintViolation)
+			return &refused
 		}
 
 		s.logMutationFailure(ctx, mutation, domain.StatusRetryableError, err)
-		return retryableResult(mutation.MutationID, "Temporary storage failure. Please retry.")
+		failed := mutation.TemporarilyFailed()
+		return &failed
 	}
 
 	return result
 }
+
+// rejectConstraintViolation answers data that only the schema refused.
+var rejectConstraintViolation = domain.Rejection{Code: domain.MutationErrorValidation, Message: "Mutation violates a database constraint."}
 
 func isTerminalMutationErr(err error) bool {
 	// Normally rejected by the service; retrying the same envelope cannot help.
@@ -71,7 +70,8 @@ type mutationTx struct {
 func (s *SyncStore) applyOneMutation(ctx context.Context, accountID string, deviceID string, mutation domain.Mutation, now time.Time) (*domain.MutationResult, error) {
 	handler, supported := entityHandlers[mutation.EntityType]
 	if !supported {
-		return rejectedResult(mutation.MutationID, domain.MutationErrorValidation, "Unsupported entity type."), nil
+		refused := mutation.Rejected(domain.RejectUnsupportedEntity)
+		return &refused, nil
 	}
 
 	tx, err := s.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -94,13 +94,14 @@ func (s *SyncStore) applyOneMutation(ctx context.Context, accountID string, devi
 		return nil, err
 	}
 	if processed != nil {
-		return processed, tx.Commit()
+		replayed := processed.Replayed()
+		return &replayed, tx.Commit()
 	}
 
 	// Step 3: decode the complete snapshot, then check ownership and
 	// current-state rules, reject if violated
-	appendOnly := handler.findApplied != nil
-	if !appendOnly {
+	mutable := mutation.EntityType.IsMutable()
+	if mutable {
 		if m.mutation.Payload, err = m.completePayload(ctx); err != nil {
 			return nil, err
 		}
@@ -121,12 +122,13 @@ func (s *SyncStore) applyOneMutation(ctx context.Context, accountID string, devi
 	// timestamptz stores microseconds; return that same precision in the first
 	// ACK so a duplicate read from processed_mutations is identical.
 	syncedAt := now.UTC().Truncate(time.Microsecond)
-	if appendOnly {
-		return m.applyAppendOnly(ctx, snapshot, syncedAt)
+	if mutable {
+		return m.applyMutable(ctx, snapshot, syncedAt)
 	}
-	return m.applyMutable(ctx, snapshot, syncedAt)
+	return m.applyAppendOnly(ctx, snapshot, syncedAt)
 }
 
+// findProcessedResult returns the acknowledgment stored for this mutation, or nil.
 func (m *mutationTx) findProcessedResult(ctx context.Context) (*domain.MutationResult, error) {
 	processed, err := m.queries.FindProcessedMutationForUpdate(ctx,
 		syncdb.FindProcessedMutationForUpdateParams{
@@ -143,9 +145,6 @@ func (m *mutationTx) findProcessedResult(ctx context.Context) (*domain.MutationR
 	}
 
 	result := &domain.MutationResult{MutationID: m.mutation.MutationID, Status: domain.MutationStatus(processed.Status)}
-	if result.Status == domain.StatusApplied {
-		result.Status = domain.StatusDuplicate
-	}
 	if processed.ServerSeq.Valid {
 		seq := processed.ServerSeq.Int64
 		result.ServerSeq = &seq
@@ -170,12 +169,12 @@ func (m *mutationTx) findProcessedResult(ctx context.Context) (*domain.MutationR
 
 // commitRejection stores the refusal as this mutation's ACK, so a retry gets the
 // same answer.
-func (m *mutationTx) commitRejection(ctx context.Context, refused *rejection) (*domain.MutationResult, error) {
-	result := rejectedResult(m.mutation.MutationID, refused.code, refused.message)
-	if err := m.recordResult(ctx, result); err != nil {
+func (m *mutationTx) commitRejection(ctx context.Context, refused *domain.Rejection) (*domain.MutationResult, error) {
+	result := m.mutation.Rejected(*refused)
+	if err := m.recordResult(ctx, &result); err != nil {
 		return nil, fmt.Errorf("record rejected mutation: %w", err)
 	}
-	return result, m.tx.Commit()
+	return &result, m.tx.Commit()
 }
 
 // applyMutable keeps the sequence, row write, feed and ACK in one transaction.
@@ -293,26 +292,6 @@ func (m *mutationTx) acknowledge(status domain.MutationStatus, version rowVersio
 		Status:         status,
 		ServerSeq:      &version.seq,
 		ServerSyncedAt: &version.syncedAt,
-	}
-}
-
-func rejectedResult(mutationID string, code domain.MutationErrorCode, message string) *domain.MutationResult {
-	return &domain.MutationResult{
-		MutationID:   mutationID,
-		Status:       domain.StatusRejected,
-		ErrorCode:    code,
-		ErrorMessage: message,
-		Retryable:    conv.ToPointer(false),
-	}
-}
-
-func retryableResult(mutationID, message string) *domain.MutationResult {
-	return &domain.MutationResult{
-		MutationID:   mutationID,
-		Status:       domain.StatusRetryableError,
-		ErrorCode:    domain.MutationErrorInternal,
-		ErrorMessage: message,
-		Retryable:    conv.ToPointer(true),
 	}
 }
 

@@ -25,14 +25,12 @@ var reminderConfigHandler = entityHandler{
 	mayReject: true,
 }
 
-var reminderScopeTaken = &rejection{domain.MutationErrorValidation, "An active reminder already exists for this vehicle and part type."}
-
-func (s reminderConfigSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*rejection, error) {
+func (s reminderConfigSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*domain.Rejection, error) {
 	if refused, err := m.checkVehicleAndPartType(ctx, s.VehicleID, s.PartTypeID); refused != nil || err != nil {
 		return refused, err
 	}
-	if s.DeletedAt != nil {
-		return nil, nil // a tombstone does not occupy the scope
+	if !s.ClaimsScope() {
+		return nil, nil
 	}
 	_, err := m.queries.FindActiveReminderConflict(ctx, syncdb.FindActiveReminderConflictParams{
 		ID:         m.mutation.EntityID,
@@ -46,10 +44,10 @@ func (s reminderConfigSnapshot) checkReferences(ctx context.Context, m *mutation
 	if err != nil {
 		return nil, fmt.Errorf("find active reminder conflict: %w", err)
 	}
-	return reminderScopeTaken, nil
+	return &domain.RejectReminderScopeTaken, nil
 }
 
-func (s reminderConfigSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
+func (s reminderConfigSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*domain.Rejection, error) {
 	err := m.queries.UpsertReminderConfig(ctx, syncdb.UpsertReminderConfigParams{
 		AccountID:          m.accountID,
 		ID:                 m.mutation.EntityID,
@@ -66,7 +64,7 @@ func (s reminderConfigSnapshot) write(ctx context.Context, m *mutationTx, versio
 	})
 	// A writer that bypassed the account lock can still take the scope first.
 	if isUniqueViolation(err, "reminder_configs_active_scope_uidx") {
-		return reminderScopeTaken, nil
+		return &domain.RejectReminderScopeTaken, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("upsert reminder_config: %w", err)

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
@@ -40,21 +39,15 @@ type entitySnapshot interface {
 	// checkReferences applies the rules that depend on other rows. It runs after
 	// deduplication, inside the write transaction: moving these reads to the
 	// application layer would expose the decision to concurrent changes.
-	checkReferences(ctx context.Context, m *mutationTx) (*rejection, error)
+	checkReferences(ctx context.Context, m *mutationTx) (*domain.Rejection, error)
 	// write stores the snapshot; the caller owns the transaction, feed and ACK.
-	write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error)
+	write(ctx context.Context, m *mutationTx, version rowVersion) (*domain.Rejection, error)
 }
 
 // rowVersion is the server metadata stored with every synced row.
 type rowVersion struct {
 	seq      int64
 	syncedAt time.Time
-}
-
-// rejection is a business refusal, as opposed to a storage error.
-type rejection struct {
-	code    domain.MutationErrorCode
-	message string
 }
 
 var entityHandlers = map[domain.EntityType]entityHandler{
@@ -89,10 +82,8 @@ func (m *mutationTx) canonicalPayload(ctx context.Context) (map[string]any, erro
 	return payload, nil
 }
 
-// completePayload fills a snapshot from the stored row. A client older than a
-// field omits its key, which must not erase the value; an explicit null still
-// clears it. The account sequence lock keeps the row current until the write.
-// The incoming payload is not modified.
+// completePayload applies domain.CompleteSnapshot to the stored row. The account
+// sequence lock keeps that row current until the write.
 func (m *mutationTx) completePayload(ctx context.Context) (map[string]any, error) {
 	stored, err := m.canonicalPayload(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -101,36 +92,35 @@ func (m *mutationTx) completePayload(ctx context.Context) (map[string]any, error
 	if err != nil {
 		return nil, err
 	}
-	maps.Copy(stored, m.mutation.Payload)
-	return stored, nil
+	return domain.CompleteSnapshot(stored, m.mutation.Payload), nil
 }
 
-func (m *mutationTx) checkVehicle(ctx context.Context, vehicleID string) (*rejection, error) {
+func (m *mutationTx) checkVehicle(ctx context.Context, vehicleID string) (*domain.Rejection, error) {
 	exists, err := m.queries.VehicleExists(ctx, syncdb.VehicleExistsParams{AccountID: m.accountID, ID: vehicleID})
 	if err != nil {
 		return nil, fmt.Errorf("check vehicle ownership: %w", err)
 	}
 	if !exists {
-		return &rejection{domain.MutationErrorOwnership, "Vehicle does not belong to this account."}, nil
+		return &domain.RejectForeignVehicle, nil
 	}
 	return nil, nil
 }
 
 // checkPartType accepts inactive part types: they remain valid references for
 // records created offline.
-func (m *mutationTx) checkPartType(ctx context.Context, partTypeID string) (*rejection, error) {
+func (m *mutationTx) checkPartType(ctx context.Context, partTypeID string) (*domain.Rejection, error) {
 	exists, err := m.queries.PartTypeExists(ctx, syncdb.PartTypeExistsParams{AccountID: m.accountID, ID: partTypeID})
 	if err != nil {
 		return nil, fmt.Errorf("check part type ownership: %w", err)
 	}
 	if !exists {
-		return &rejection{domain.MutationErrorOwnership, "Part type does not belong to this account."}, nil
+		return &domain.RejectForeignPartType, nil
 	}
 	return nil, nil
 }
 
 // checkVehicleAndPartType reports a foreign vehicle before a foreign part type.
-func (m *mutationTx) checkVehicleAndPartType(ctx context.Context, vehicleID, partTypeID string) (*rejection, error) {
+func (m *mutationTx) checkVehicleAndPartType(ctx context.Context, vehicleID, partTypeID string) (*domain.Rejection, error) {
 	if refused, err := m.checkVehicle(ctx, vehicleID); refused != nil || err != nil {
 		return refused, err
 	}
