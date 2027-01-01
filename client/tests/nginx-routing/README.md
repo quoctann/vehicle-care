@@ -7,7 +7,7 @@ python3 client/tests/nginx-routing/smoke.py
 ```
 
 Prerequisites: Python 3, Docker CLI and a running Docker daemon. The harness pulls
-`nginxinc/nginx-unprivileged:1.29-alpine` (matching `client/Dockerfile`) and
+`nginxinc/nginx-unprivileged:1.30-alpine` (matching `client/Dockerfile`) and
 `python:3.13-alpine` if absent. Missing prerequisites fail the command, not skip it.
 No host nginx, app build, database, Redis, or npm installation is required.
 

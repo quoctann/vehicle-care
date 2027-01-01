@@ -17,7 +17,7 @@ import urllib.request
 import uuid
 
 
-NGINX_IMAGE = "nginxinc/nginx-unprivileged:1.29-alpine"
+NGINX_IMAGE = "nginxinc/nginx-unprivileged:1.30-alpine"
 UPSTREAM_IMAGE = "python:3.13-alpine"
 SPA = b"<!doctype html><title>routing smoke SPA</title>"
 ASSET = b"/* routing smoke asset */"
