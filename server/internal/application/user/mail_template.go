@@ -38,7 +38,7 @@ var resetMail = tokenMail{
 // mail clients drop <style> blocks, flexbox and external CSS. It must stay
 // readable with images blocked: the logo is decorative, beside a text name.
 //
-//go:embed mail_template.html
+//go:embed templates/account_mail.html
 var tokenHTMLSource string
 
 var tokenHTMLTemplate = template.Must(template.New("account-mail").Funcs(template.FuncMap{
