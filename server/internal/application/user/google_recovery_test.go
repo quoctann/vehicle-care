@@ -9,7 +9,7 @@ import (
 )
 
 type googleRecoveryFake struct {
-	IPorts
+	testPorts
 	issued, changed int
 }
 
@@ -33,7 +33,7 @@ func (f *googleRecoveryFake) SetPassword(context.Context, string, []byte, int64)
 func (f *googleRecoveryFake) DeleteAccountSessions(context.Context, string) error { return nil }
 func TestGoogleOnlyPasswordRecoveryDisabled(t *testing.T) {
 	f := &googleRecoveryFake{}
-	s := NewService(f, time.Hour)
+	s := newTestService(f)
 	token, ok, err := s.CreateResetToken(context.Background(), "google@example.test")
 	if err != nil || ok || token != "" || f.issued != 0 {
 		t.Fatal("issued password reset for Google-only account")

@@ -20,6 +20,14 @@ func NewService(ports IPorts, batchLimit, pageLimit int) *Service {
 	return &Service{ports: ports, batchLimit: batchLimit, pageLimit: pageLimit, now: time.Now}
 }
 
+// RegisterDevice associates a device with the account, which Push requires.
+func (s *Service) RegisterDevice(ctx context.Context, accountID, deviceID string) (time.Time, error) {
+	if _, err := uuid.Parse(deviceID); err != nil {
+		return time.Time{}, validation("device_id must be a UUID.")
+	}
+	return s.ports.RegisterDevice(ctx, accountID, deviceID)
+}
+
 // Push applies one mutation at a time in request order. A terminal or
 // retryable result stops the batch so later mutations retain FIFO order.
 func (s *Service) Push(ctx context.Context, accountID string, deviceID string, mutations []domain.Mutation) ([]domain.MutationResult, error) {

@@ -22,7 +22,8 @@ import (
 
 type googleHTTPDependencies struct {
 	accountDependencies
-	user.IGooglePorts
+	user.IGoogleIdentityStore
+	user.IGoogleStateStore
 	states   map[string]user.GoogleState
 	hash     []byte
 	linked   bool
@@ -82,8 +83,8 @@ func googleHTTPServer(t *testing.T) (*Server, *googleHTTPDependencies) {
 	t.Helper()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.MinCost)
 	d := &googleHTTPDependencies{states: map[string]user.GoogleState{}, hash: hash}
-	u := user.NewService(d, time.Hour)
-	s := New(&Service{User: u, Google: user.NewGoogleService(u, d, googleHTTPProvider{}), AuthLimiter: d}, config.Config{GoogleOAuthEnabled: true, FrontendRedirectURL: "https://app.test", SessionTTL: time.Hour, CookieDomain: "app.test"}, logging.NewNop())
+	u := newTestUserService(d)
+	s := New(&Service{User: u, Google: user.NewGoogleService(u, d, d, googleHTTPProvider{}), AuthLimiter: d}, config.Config{GoogleOAuthEnabled: true, FrontendRedirectURL: "https://app.test", SessionTTL: time.Hour, CookieDomain: "app.test"}, logging.NewNop())
 	return s, d
 }
 func googleRequest(s *Server, method, path, body string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -397,7 +398,7 @@ func TestGoogleOverlappingLoginExpiresAfterAnotherLoginRotatesSession(t *testing
 }
 
 func TestGoogleDisabledAndProtectedEndpoints(t *testing.T) {
-	s := New(&Service{User: user.NewService(&accountDependencies{}, time.Hour)}, config.Config{FrontendRedirectURL: "https://app.test", SessionTTL: time.Hour}, logging.NewNop())
+	s := New(&Service{User: newTestUserService(&accountDependencies{})}, config.Config{FrontendRedirectURL: "https://app.test", SessionTTL: time.Hour}, logging.NewNop())
 	for _, tc := range []struct {
 		method, path string
 		status       int

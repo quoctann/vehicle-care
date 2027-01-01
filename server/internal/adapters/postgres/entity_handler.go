@@ -8,7 +8,7 @@ import (
 	"maps"
 	"time"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	conv "github.com/quoctann/vehicle-care/server/pkg/conversion"
 )
@@ -106,7 +106,7 @@ func (m *mutationTx) completePayload(ctx context.Context) (map[string]any, error
 }
 
 func (m *mutationTx) checkVehicle(ctx context.Context, vehicleID string) (*rejection, error) {
-	exists, err := m.queries.VehicleExists(ctx, sqlcgen.VehicleExistsParams{AccountID: m.accountID, ID: vehicleID})
+	exists, err := m.queries.VehicleExists(ctx, syncdb.VehicleExistsParams{AccountID: m.accountID, ID: vehicleID})
 	if err != nil {
 		return nil, fmt.Errorf("check vehicle ownership: %w", err)
 	}
@@ -119,7 +119,7 @@ func (m *mutationTx) checkVehicle(ctx context.Context, vehicleID string) (*rejec
 // checkPartType accepts inactive part types: they remain valid references for
 // records created offline.
 func (m *mutationTx) checkPartType(ctx context.Context, partTypeID string) (*rejection, error) {
-	exists, err := m.queries.PartTypeExists(ctx, sqlcgen.PartTypeExistsParams{AccountID: m.accountID, ID: partTypeID})
+	exists, err := m.queries.PartTypeExists(ctx, syncdb.PartTypeExistsParams{AccountID: m.accountID, ID: partTypeID})
 	if err != nil {
 		return nil, fmt.Errorf("check part type ownership: %w", err)
 	}

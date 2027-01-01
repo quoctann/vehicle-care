@@ -14,7 +14,7 @@ import (
 // logMutationFailure records why a mutation could not be stored. The client
 // only receives a generic result inside a 200 response. Raw errors and payloads
 // stay out of the record because they can carry user data.
-func (s *Store) logMutationFailure(ctx context.Context, mutation domain.Mutation, status domain.MutationStatus, err error) {
+func (s *SyncStore) logMutationFailure(ctx context.Context, mutation domain.Mutation, status domain.MutationStatus, err error) {
 	fields := []zap.Field{
 		zap.String("code", "sync_mutation_failed"),
 		zap.String("mutation_id", mutation.MutationID),

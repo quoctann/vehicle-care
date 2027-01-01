@@ -27,7 +27,7 @@ func (s *Server) registerDevice(c *gin.Context) {
 	}
 
 	accountID := mustAccount(c).ID
-	registeredAt, err := s.userService.RegisterDevice(c.Request.Context(), accountID, request.DeviceID)
+	registeredAt, err := s.datasyncService.RegisterDevice(c.Request.Context(), accountID, request.DeviceID)
 	if err != nil {
 		s.writeError(c, err)
 		return

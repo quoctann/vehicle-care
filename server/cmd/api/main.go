@@ -30,18 +30,14 @@ import (
 	"go.uber.org/zap"
 )
 
-type (
-	postgresStore = postgres.Store
-	sessionStore  = redisadapter.Store
-)
-
-type Datasource struct {
-	*postgresStore
-	*sessionStore
+// datasources holds every store the application uses. Services receive only the
+// ones they need.
+type datasources struct {
+	db       *postgres.DB
+	accounts *postgres.AccountStore
+	sync     *postgres.SyncStore
+	redis    *redisadapter.Store
 }
-
-var _ user.IPorts = (*Datasource)(nil)
-var _ datasync.IPorts = (*Datasource)(nil)
 
 func main() {
 	const stopped = "API stopped due to a startup or server error"
@@ -96,11 +92,11 @@ func run(cfg config.Config, logger *logging.Logger) error {
 		logger.Info("auto migrate: schema up to date")
 	}
 
-	source, pingers, close, err := buildDatasource(context.Background(), cfg, logger)
+	stores, closeStores, err := openDatasources(context.Background(), cfg, logger)
 	if err != nil {
 		return fmt.Errorf("initialize datasource")
 	}
-	defer close()
+	defer closeStores()
 
 	var googleProvider user.IGoogleProvider
 	if cfg.GoogleOAuthEnabled {
@@ -125,18 +121,18 @@ func run(cfg config.Config, logger *logging.Logger) error {
 
 	observedMailer := smtpadapter.Observe(mailer, logger)
 	userService := user.
-		NewService(source, cfg.SessionTTL).
-		WithMailDelivery(observedMailer, source, cfg.MailFrontendURL, cfg.SMTPTimeout).
+		NewService(stores.accounts, stores.redis, stores.redis, cfg.SessionTTL).
+		WithMailDelivery(observedMailer, stores.redis, cfg.MailFrontendURL, cfg.SMTPTimeout).
 		WithMailObserver(observedMailer)
 
 	svc := &httpapi.Service{
 		User:        userService,
-		Google:      user.NewGoogleService(userService, source, googleProvider),
-		AuthLimiter: source,
-		APILimiter:  source,
-		DataSync:    datasync.NewService(source, cfg.SyncMaxBatchSize, cfg.SyncMaxPageSize),
+		Google:      user.NewGoogleService(userService, stores.accounts, stores.redis, googleProvider),
+		AuthLimiter: stores.redis,
+		APILimiter:  stores.redis,
+		DataSync:    datasync.NewService(stores.sync, cfg.SyncMaxBatchSize, cfg.SyncMaxPageSize),
 	}
-	api := httpapi.New(svc, cfg, logger, pingers...)
+	api := httpapi.New(svc, cfg, logger, stores.db, stores.redis)
 	server := &http.Server{
 		Addr:              cfg.Address(),
 		Handler:           api.Handler(),
@@ -191,10 +187,10 @@ func runAutoMigrate(cfg config.Config) error {
 	return migrations.Up(db)
 }
 
-func buildDatasource(ctx context.Context, cfg config.Config, logger *logging.Logger) (*Datasource, []httpapi.IPinger, func(), error) {
-	pgStore, err := postgres.New(ctx, cfg.Database.DSN(), logger)
+func openDatasources(ctx context.Context, cfg config.Config, logger *logging.Logger) (*datasources, func(), error) {
+	db, err := postgres.Open(ctx, cfg.Database.DSN())
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
 	redisClient, err := redisadapter.NewClient(redisadapter.Options{
@@ -210,19 +206,18 @@ func buildDatasource(ctx context.Context, cfg config.Config, logger *logging.Log
 		MaxRetries:   cfg.RedisMaxRetries,
 	})
 	if err != nil {
-		_ = pgStore.Close()
-		return nil, nil, nil, err
-	}
-	redisStore := redisadapter.NewStore(redisClient)
-
-	datasource := &Datasource{
-		postgresStore: pgStore,
-		sessionStore:  redisStore,
+		_ = db.Close()
+		return nil, nil, err
 	}
 	closeFn := func() {
-		_ = pgStore.Close()
+		_ = db.Close()
 		_ = redisClient.Close()
 	}
 
-	return datasource, []httpapi.IPinger{pgStore, redisStore}, closeFn, nil
+	return &datasources{
+		db:       db,
+		accounts: postgres.NewAccountStore(db),
+		sync:     postgres.NewSyncStore(db, logger),
+		redis:    redisadapter.NewStore(redisClient),
+	}, closeFn, nil
 }

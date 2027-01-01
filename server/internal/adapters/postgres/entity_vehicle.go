@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 )
 
@@ -13,10 +13,10 @@ type vehicleSnapshot struct{ datasync.VehiclePayload }
 var vehicleHandler = entityHandler{
 	decode: decodeAs(datasync.DecodeVehicle, func(p datasync.VehiclePayload) entitySnapshot { return vehicleSnapshot{p} }),
 	canonical: func(ctx context.Context, m *mutationTx) ([]byte, error) {
-		return m.queries.CanonicalVehiclePayload(ctx, sqlcgen.CanonicalVehiclePayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		return m.queries.CanonicalVehiclePayload(ctx, syncdb.CanonicalVehiclePayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 	},
 	lock: func(ctx context.Context, m *mutationTx) error {
-		_, err := m.queries.LockVehicleForUpdate(ctx, sqlcgen.LockVehicleForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		_, err := m.queries.LockVehicleForUpdate(ctx, syncdb.LockVehicleForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 		return err
 	},
 }
@@ -26,7 +26,7 @@ func (s vehicleSnapshot) checkReferences(ctx context.Context, m *mutationTx) (*r
 }
 
 func (s vehicleSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
-	if err := m.queries.UpsertVehicle(ctx, sqlcgen.UpsertVehicleParams{
+	if err := m.queries.UpsertVehicle(ctx, syncdb.UpsertVehicleParams{
 		AccountID:      m.accountID,
 		ID:             m.mutation.EntityID,
 		Name:           s.Name,

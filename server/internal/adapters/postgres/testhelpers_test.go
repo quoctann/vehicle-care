@@ -23,14 +23,29 @@ const (
 	deviceB   = "00000000-0000-4000-8000-00000000000b"
 )
 
+// testStore gives tests both stores over one pool, like the running API.
+type testStore struct {
+	*postgres.DB
+	*postgres.AccountStore
+	*postgres.SyncStore
+}
+
+func openTestStore(dsn string, logger *logging.Logger) (*testStore, error) {
+	db, err := postgres.Open(context.Background(), dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &testStore{DB: db, AccountStore: postgres.NewAccountStore(db), SyncStore: postgres.NewSyncStore(db, logger)}, nil
+}
+
 // newTestStore starts an ephemeral, migrated PostgreSQL container and opens
-// a Store against it. It skips the test (via pgtest.StartDSN) when Docker
+// the stores against it. It skips the test (via pgtest.StartDSN) when Docker
 // is unavailable. The DSN is also returned for tests that need a second,
 // direct *sql.DB connection.
-func newTestStore(t *testing.T) (*postgres.Store, string) {
+func newTestStore(t *testing.T) (*testStore, string) {
 	t.Helper()
 	dsn := pgtest.StartDSN(t)
-	store, err := postgres.New(context.Background(), dsn, logging.NewNop())
+	store, err := openTestStore(dsn, logging.NewNop())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -40,7 +55,7 @@ func newTestStore(t *testing.T) (*postgres.Store, string) {
 
 // newAccount creates a fresh account (and its account_sequences row via
 // CreateAccount) and returns its ID.
-func newAccount(t *testing.T, store *postgres.Store) string {
+func newAccount(t *testing.T, store *testStore) string {
 	t.Helper()
 	id := uuid.NewString()
 	err := store.CreateAccount(context.Background(), domain.Account{
@@ -55,7 +70,7 @@ func newAccount(t *testing.T, store *postgres.Store) string {
 	return id
 }
 
-func registerTestDevice(t *testing.T, store *postgres.Store, accountID, deviceID string) {
+func registerTestDevice(t *testing.T, store *testStore, accountID, deviceID string) {
 	t.Helper()
 	if _, err := store.RegisterDevice(context.Background(), accountID, deviceID); err != nil {
 		t.Fatalf("register test device: %v", err)
@@ -65,7 +80,7 @@ func registerTestDevice(t *testing.T, store *postgres.Store, accountID, deviceID
 // createVehicle applies a "create vehicle" mutation and returns the new
 // vehicle's ID, for tests that need a real vehicle row to satisfy the
 // vehicle_id foreign key on other entities.
-func createVehicle(t *testing.T, store *postgres.Store, accountID, deviceID string) string {
+func createVehicle(t *testing.T, store *testStore, accountID, deviceID string) string {
 	t.Helper()
 	vehicleID := uuid.NewString()
 	result := store.ApplyMutation(context.Background(), accountID, deviceID, domain.Mutation{
@@ -82,7 +97,7 @@ func createVehicle(t *testing.T, store *postgres.Store, accountID, deviceID stri
 // rows, already created automatically by CreateAccount (see
 // postgres/seed.SeedAccountPartTypes), for tests that need a real
 // part_type_id to satisfy foreign keys on reminder_configs/service_logs.
-func seedPartTypes(t *testing.T, store *postgres.Store, accountID string) map[string]string {
+func seedPartTypes(t *testing.T, store *testStore, accountID string) map[string]string {
 	t.Helper()
 	partTypes, err := store.ListPartTypes(context.Background(), accountID)
 	if err != nil {

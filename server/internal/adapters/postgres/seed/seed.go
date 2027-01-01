@@ -8,11 +8,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
 
-func SeedAccountPartTypes(ctx context.Context, q *sqlcgen.Queries, accountID string, now time.Time) error {
+func SeedAccountPartTypes(ctx context.Context, q *syncdb.Queries, accountID string, now time.Time) error {
 	for _, item := range Manifest {
 		id := uuid.NewString()
 		seq, err := q.NextAccountSequence(ctx, accountID)
@@ -20,7 +20,7 @@ func SeedAccountPartTypes(ctx context.Context, q *sqlcgen.Queries, accountID str
 			return fmt.Errorf("allocate part_type sequence for %s: %w", item.Code, err)
 		}
 
-		rowsAffected, err := q.UpsertPartType(ctx, sqlcgen.UpsertPartTypeParams{
+		rowsAffected, err := q.UpsertPartType(ctx, syncdb.UpsertPartTypeParams{
 			ID:             id,
 			AccountID:      accountID,
 			Code:           item.Code,
@@ -47,7 +47,7 @@ func SeedAccountPartTypes(ctx context.Context, q *sqlcgen.Queries, accountID str
 			return fmt.Errorf("marshal seed part_type %s: %w", item.Code, err)
 		}
 
-		if err := q.InsertChange(ctx, sqlcgen.InsertChangeParams{
+		if err := q.InsertChange(ctx, syncdb.InsertChangeParams{
 			AccountID: accountID, ServerSeq: seq, EntityType: string(domain.EntityPartType), EntityID: id,
 			Operation: string(domain.OperationCreate), Payload: payload, ServerSyncedAt: now,
 		}); err != nil {

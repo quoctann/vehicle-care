@@ -9,7 +9,7 @@ import (
 )
 
 type signupTimezoneDependencies struct {
-	IPorts
+	testPorts
 	account domain.Account
 }
 
@@ -32,7 +32,7 @@ func (d *signupTimezoneDependencies) CreateSession(context.Context, string, doma
 
 func TestSignupDefaultTimezone(t *testing.T) {
 	deps := &signupTimezoneDependencies{}
-	account, _, _, _, err := NewService(deps, time.Hour).Signup(context.Background(), "new@example.test", "password123", nil)
+	account, _, _, _, err := newTestService(deps).Signup(context.Background(), "new@example.test", "password123", nil)
 	if err != nil || account.Timezone != "UTC+07:00" || deps.account.Timezone != "UTC+07:00" {
 		t.Fatalf("signup timezone: returned=%q persisted=%q err=%v", account.Timezone, deps.account.Timezone, err)
 	}

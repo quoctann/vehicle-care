@@ -8,25 +8,55 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jmoiron/sqlx"
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/seed"
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/accountdb"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	app_user "github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
 
 const pgUniqueViolation = "23505"
 
-func (s *Store) CreateAccount(ctx context.Context, account domain.Account) error {
+// AccountStore keeps accounts and their Google identities.
+type AccountStore struct {
+	db      *sqlx.DB
+	queries *accountdb.Queries
+}
+
+var (
+	_ app_user.IAccountStore        = (*AccountStore)(nil)
+	_ app_user.IGoogleIdentityStore = (*AccountStore)(nil)
+)
+
+func NewAccountStore(db *DB) *AccountStore {
+	return &AccountStore{db: db.pool, queries: accountdb.New(db.pool)}
+}
+
+// startAccountSync gives a new account its sequence and default catalog. It must
+// share the transaction that inserts the account: no account may exist without them.
+func startAccountSync(ctx context.Context, tx *sqlx.Tx, accountID string) error {
+	queries := syncdb.New(tx)
+	if err := queries.CreateAccountSequence(ctx, accountID); err != nil {
+		return fmt.Errorf("postgres: create account sequence: %w", err)
+	}
+	if err := seed.SeedAccountPartTypes(ctx, queries, accountID, time.Now().UTC()); err != nil {
+		return fmt.Errorf("postgres: seed account part types: %w", err)
+	}
+	return nil
+}
+
+func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account) error {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("postgres: begin create account: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	queries := sqlcgen.New(tx)
+	queries := accountdb.New(tx)
 
-	if err := queries.InsertAccount(ctx, sqlcgen.InsertAccountParams{
+	if err := queries.InsertAccount(ctx, accountdb.InsertAccountParams{
 		ID:            account.ID,
 		Email:         account.Email,
 		Name:          nullableString(account.Name),
@@ -40,12 +70,8 @@ func (s *Store) CreateAccount(ctx context.Context, account domain.Account) error
 		return fmt.Errorf("postgres: insert account: %w", err)
 	}
 
-	if err := queries.CreateAccountSequence(ctx, account.ID); err != nil {
-		return fmt.Errorf("postgres: create account sequence: %w", err)
-	}
-
-	if err := seed.SeedAccountPartTypes(ctx, queries, account.ID, time.Now().UTC()); err != nil {
-		return fmt.Errorf("postgres: seed account part types: %w", err)
+	if err := startAccountSync(ctx, tx, account.ID); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -55,7 +81,7 @@ func (s *Store) CreateAccount(ctx context.Context, account domain.Account) error
 	return nil
 }
 
-func (s *Store) AccountByEmail(ctx context.Context, email string) (*domain.Account, error) {
+func (s *AccountStore) AccountByEmail(ctx context.Context, email string) (*domain.Account, error) {
 	row, err := s.queries.AccountByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -80,7 +106,7 @@ func (s *Store) AccountByEmail(ctx context.Context, email string) (*domain.Accou
 	return &account, nil
 }
 
-func (s *Store) AccountByID(ctx context.Context, id string) (*domain.Account, error) {
+func (s *AccountStore) AccountByID(ctx context.Context, id string) (*domain.Account, error) {
 	row, err := s.queries.AccountByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -105,15 +131,15 @@ func (s *Store) AccountByID(ctx context.Context, id string) (*domain.Account, er
 	return &account, nil
 }
 
-func (s *Store) SetEmailVerified(ctx context.Context, accountID string) error {
+func (s *AccountStore) SetEmailVerified(ctx context.Context, accountID string) error {
 	if err := s.queries.SetEmailVerified(ctx, accountID); err != nil {
 		return fmt.Errorf("postgres: set email verified: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) UpdateAccountTimezone(ctx context.Context, accountID, timezone string) (*domain.Account, error) {
-	row, err := s.queries.UpdateAccountTimezone(ctx, sqlcgen.UpdateAccountTimezoneParams{ID: accountID, Timezone: timezone})
+func (s *AccountStore) UpdateAccountTimezone(ctx context.Context, accountID, timezone string) (*domain.Account, error) {
+	row, err := s.queries.UpdateAccountTimezone(ctx, accountdb.UpdateAccountTimezoneParams{ID: accountID, Timezone: timezone})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, app_user.ErrAccountNotFound
@@ -139,8 +165,8 @@ func (s *Store) UpdateAccountTimezone(ctx context.Context, accountID, timezone s
 
 // SetPassword atomically changes credentials and revokes sessions. The version
 // predicate serializes concurrent resets without allowing a stale token to win.
-func (s *Store) SetPassword(ctx context.Context, accountID string, passwordHash []byte, expectedAuthVersion int64) error {
-	rows, err := s.queries.SetPassword(ctx, sqlcgen.SetPasswordParams{ID: accountID, PasswordHash: passwordHash, AuthVersion: expectedAuthVersion})
+func (s *AccountStore) SetPassword(ctx context.Context, accountID string, passwordHash []byte, expectedAuthVersion int64) error {
+	rows, err := s.queries.SetPassword(ctx, accountdb.SetPasswordParams{ID: accountID, PasswordHash: passwordHash, AuthVersion: expectedAuthVersion})
 	if err != nil {
 		return fmt.Errorf("postgres: set password: %w", err)
 	}

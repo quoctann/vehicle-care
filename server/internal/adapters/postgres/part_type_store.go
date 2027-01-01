@@ -9,7 +9,7 @@ import (
 
 // ListPartTypes returns accountID's own part_types rows. It is a plain read
 // with no transaction.
-func (s *Store) ListPartTypes(ctx context.Context, accountID string) ([]*domain.PartType, error) {
+func (s *SyncStore) ListPartTypes(ctx context.Context, accountID string) ([]*domain.PartType, error) {
 	rows, err := s.queries.ListPartTypes(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: list part types: %w", err)

@@ -16,7 +16,7 @@ import (
 )
 
 type mailHTTPDependencies struct {
-	user.IPorts
+	testUserPorts
 	account   *domain.Account
 	storeErr  error
 	lookedUp  chan struct{}
@@ -62,7 +62,7 @@ func TestMailRecoveryResponsesAreGeneric(t *testing.T) {
 				case "store down":
 					d.storeErr = errors.New("unavailable")
 				}
-				svc := user.NewService(d, time.Hour).WithMailDelivery(failingHTTPMailer{}, d, "https://app.test", time.Second)
+				svc := newTestUserService(d).WithMailDelivery(failingHTTPMailer{}, d, "https://app.test", time.Second)
 				server := New(&Service{User: svc, AuthLimiter: d}, config.Config{SMTPTimeout: time.Millisecond}, logging.NewNop())
 				response := mailRequest(server, http.MethodPost, path, `{"email":"person@example.com"}`)
 				if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "{}" {
@@ -93,7 +93,7 @@ func TestRecoveryTimingBudget(t *testing.T) {
 				d.account = &domain.Account{ID: "account", Email: "person@example.com", PasswordHash: []byte("hash")}
 			}
 			sender := slowHTTPMailer{done: make(chan struct{})}
-			svc := user.NewService(d, time.Hour).WithMailDelivery(sender, d, "https://app.test", time.Second)
+			svc := newTestUserService(d).WithMailDelivery(sender, d, "https://app.test", time.Second)
 			server := New(&Service{User: svc, AuthLimiter: d}, config.Config{SMTPTimeout: budget}, logging.NewNop())
 			start := time.Now()
 			response := mailRequest(server, http.MethodPost, path, `{"email":"person@example.com"}`)
@@ -114,7 +114,7 @@ func TestRecoveryTimingBudget(t *testing.T) {
 
 func TestRecoveryBudgetEndsOnClientCancellation(t *testing.T) {
 	d := &mailHTTPDependencies{lookedUp: make(chan struct{})}
-	svc := user.NewService(d, time.Hour)
+	svc := newTestUserService(d)
 	server := New(&Service{User: svc}, config.Config{SMTPTimeout: time.Second}, logging.NewNop())
 	ctx, cancel := context.WithCancel(context.Background())
 	request := httptest.NewRequest(http.MethodPost, "/auth/password/forgot", strings.NewReader(`{"email":"person@example.com"}`)).WithContext(ctx)

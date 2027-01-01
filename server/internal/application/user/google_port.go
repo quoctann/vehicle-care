@@ -39,11 +39,15 @@ type IGoogleProvider interface {
 	Verify(context.Context, string, string, string) (GoogleClaims, error)
 }
 
-type IGooglePorts interface {
-	GoogleAccount(context.Context, string, string, string, bool) (*domain.Account, error)
-	LinkGoogle(context.Context, string, string, int64) error
-	GoogleLinked(context.Context, string) (bool, error)
-	SaveGoogleState(context.Context, string, GoogleState, time.Duration) error
-	TakeGoogleState(context.Context, string) (GoogleState, bool, error)
-	AllowAuth(context.Context, string, int, time.Duration) (bool, error)
+// IGoogleIdentityStore links Google subjects to accounts.
+type IGoogleIdentityStore interface {
+	GoogleAccount(ctx context.Context, subject, email, name string, verified bool) (*domain.Account, error)
+	LinkGoogle(ctx context.Context, accountID, subject string, expectedAuthVersion int64) error
+	GoogleLinked(ctx context.Context, accountID string) (bool, error)
+}
+
+// IGoogleStateStore keeps short-lived, single-use authorization transactions.
+type IGoogleStateStore interface {
+	SaveGoogleState(ctx context.Context, key string, state GoogleState, ttl time.Duration) error
+	TakeGoogleState(ctx context.Context, key string) (GoogleState, bool, error)
 }

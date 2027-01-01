@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
@@ -16,10 +16,10 @@ type reminderConfigSnapshot struct{ datasync.ReminderConfigPayload }
 var reminderConfigHandler = entityHandler{
 	decode: decodeAs(datasync.DecodeReminderConfig, func(p datasync.ReminderConfigPayload) entitySnapshot { return reminderConfigSnapshot{p} }),
 	canonical: func(ctx context.Context, m *mutationTx) ([]byte, error) {
-		return m.queries.CanonicalReminderConfigPayload(ctx, sqlcgen.CanonicalReminderConfigPayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		return m.queries.CanonicalReminderConfigPayload(ctx, syncdb.CanonicalReminderConfigPayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 	},
 	lock: func(ctx context.Context, m *mutationTx) error {
-		_, err := m.queries.LockReminderConfigForUpdate(ctx, sqlcgen.LockReminderConfigForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		_, err := m.queries.LockReminderConfigForUpdate(ctx, syncdb.LockReminderConfigForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 		return err
 	},
 	mayReject: true,
@@ -34,7 +34,7 @@ func (s reminderConfigSnapshot) checkReferences(ctx context.Context, m *mutation
 	if s.DeletedAt != nil {
 		return nil, nil // a tombstone does not occupy the scope
 	}
-	_, err := m.queries.FindActiveReminderConflict(ctx, sqlcgen.FindActiveReminderConflictParams{
+	_, err := m.queries.FindActiveReminderConflict(ctx, syncdb.FindActiveReminderConflictParams{
 		ID:         m.mutation.EntityID,
 		AccountID:  m.accountID,
 		PartTypeID: s.PartTypeID,
@@ -50,7 +50,7 @@ func (s reminderConfigSnapshot) checkReferences(ctx context.Context, m *mutation
 }
 
 func (s reminderConfigSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
-	err := m.queries.UpsertReminderConfig(ctx, sqlcgen.UpsertReminderConfigParams{
+	err := m.queries.UpsertReminderConfig(ctx, syncdb.UpsertReminderConfigParams{
 		AccountID:          m.accountID,
 		ID:                 m.mutation.EntityID,
 		VehicleID:          s.VehicleID,

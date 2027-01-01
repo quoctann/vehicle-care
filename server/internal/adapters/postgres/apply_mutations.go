@@ -11,13 +11,13 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	conv "github.com/quoctann/vehicle-care/server/pkg/conversion"
 )
 
-func (s *Store) ApplyMutation(ctx context.Context, accountID string, deviceID string, mutation domain.Mutation, now time.Time) *domain.MutationResult {
+func (s *SyncStore) ApplyMutation(ctx context.Context, accountID string, deviceID string, mutation domain.Mutation, now time.Time) *domain.MutationResult {
 	result, err := s.applyOneMutation(ctx, accountID, deviceID, mutation, now)
 	if err != nil {
 		if isTerminalMutationErr(err) {
@@ -61,14 +61,14 @@ func isTerminalMutationErr(err error) bool {
 // mutationTx carries one mutation through its transaction.
 type mutationTx struct {
 	tx        *sqlx.Tx
-	queries   *sqlcgen.Queries
+	queries   *syncdb.Queries
 	accountID string
 	deviceID  string
 	mutation  domain.Mutation
 	handler   entityHandler
 }
 
-func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID string, mutation domain.Mutation, now time.Time) (*domain.MutationResult, error) {
+func (s *SyncStore) applyOneMutation(ctx context.Context, accountID string, deviceID string, mutation domain.Mutation, now time.Time) (*domain.MutationResult, error) {
 	handler, supported := entityHandlers[mutation.EntityType]
 	if !supported {
 		return rejectedResult(mutation.MutationID, domain.MutationErrorValidation, "Unsupported entity type."), nil
@@ -80,7 +80,7 @@ func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	m := &mutationTx{tx: tx, queries: sqlcgen.New(tx), accountID: accountID, deviceID: deviceID, mutation: mutation, handler: handler}
+	m := &mutationTx{tx: tx, queries: syncdb.New(tx), accountID: accountID, deviceID: deviceID, mutation: mutation, handler: handler}
 
 	// Step 1: lock the sequence for apply mutations between devices
 	if _, err := m.queries.LockAccountSequenceForUpdate(ctx, accountID); err != nil {
@@ -129,7 +129,7 @@ func (s *Store) applyOneMutation(ctx context.Context, accountID string, deviceID
 
 func (m *mutationTx) findProcessedResult(ctx context.Context) (*domain.MutationResult, error) {
 	processed, err := m.queries.FindProcessedMutationForUpdate(ctx,
-		sqlcgen.FindProcessedMutationForUpdateParams{
+		syncdb.FindProcessedMutationForUpdateParams{
 			AccountID:  m.accountID,
 			DeviceID:   m.deviceID,
 			MutationID: m.mutation.MutationID,
@@ -258,7 +258,7 @@ func (m *mutationTx) commitApplied(ctx context.Context, version rowVersion) (*do
 		return nil, err
 	}
 
-	if err := m.queries.InsertChange(ctx, sqlcgen.InsertChangeParams{
+	if err := m.queries.InsertChange(ctx, syncdb.InsertChangeParams{
 		AccountID:      m.accountID,
 		ServerSeq:      version.seq,
 		EntityType:     string(m.mutation.EntityType),
@@ -318,7 +318,7 @@ func retryableResult(mutationID, message string) *domain.MutationResult {
 
 // recordResult stores the ACK that retries of this mutation will receive.
 func (m *mutationTx) recordResult(ctx context.Context, result *domain.MutationResult) error {
-	params := sqlcgen.InsertProcessedMutationParams{
+	params := syncdb.InsertProcessedMutationParams{
 		AccountID:  m.accountID,
 		DeviceID:   m.deviceID,
 		MutationID: m.mutation.MutationID,

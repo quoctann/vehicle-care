@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
-	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"go.uber.org/zap"
@@ -31,7 +30,7 @@ func TestPushLogsRejectedMutations(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			core, logs := observer.New(zap.WarnLevel)
 			server := New(&Service{
-				User:     user.NewService(&syncUserDependencies{}, time.Hour),
+				User:     newTestUserService(&syncUserDependencies{}),
 				DataSync: datasync.NewService(&syncDataDependencies{}, 100, 100),
 			}, config.Config{SessionTTL: time.Hour}, logging.FromZap(zap.New(core)))
 			body := fmt.Sprintf(`{"expected_account_id":%q,"device_id":%q,"mutations":[{"mutation_id":%q,"entity_type":%q,"operation":"create","entity_id":"22222222-2222-4222-8222-222222222222","payload":%s}]}`,

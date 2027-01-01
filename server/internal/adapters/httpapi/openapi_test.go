@@ -100,16 +100,12 @@ func TestOpenAPIAcceptsSharedPayloadCases(t *testing.T) {
 	}
 }
 
-type (
-	contractUserPorts = user.IPorts
-	contractSyncPorts = datasync.IPorts
-)
-
 // contractDependencies answers like the real stores for one signed-in account.
 type contractDependencies struct {
-	contractUserPorts
-	contractSyncPorts
-	user.IGooglePorts
+	testUserPorts
+	datasync.IPorts
+	user.IGoogleIdentityStore
+	user.IGoogleStateStore
 	hash     []byte
 	limited  bool
 	limitErr error
@@ -283,9 +279,9 @@ func TestHandlersMatchOpenAPI(t *testing.T) {
 			if test.prepare != nil {
 				test.prepare(deps)
 			}
-			users := user.NewService(deps, time.Hour)
+			users := newTestUserService(deps)
 			server := New(&Service{
-				User: users, Google: user.NewGoogleService(users, deps, googleHTTPProvider{}),
+				User: users, Google: user.NewGoogleService(users, deps, deps, googleHTTPProvider{}),
 				DataSync: datasync.NewService(deps, 100, 100), AuthLimiter: deps, APILimiter: deps,
 			}, config.Config{GoogleOAuthEnabled: true, FrontendRedirectURL: "https://app.test", SessionTTL: time.Hour, SMTPTimeout: 10 * time.Millisecond}, logging.NewNop(), deps)
 

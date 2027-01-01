@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 )
 
@@ -16,10 +16,10 @@ type odometerLogSnapshot struct{ datasync.OdometerLogPayload }
 var odometerLogHandler = entityHandler{
 	decode: decodeAs(datasync.DecodeOdometerLog, func(p datasync.OdometerLogPayload) entitySnapshot { return odometerLogSnapshot{p} }),
 	canonical: func(ctx context.Context, m *mutationTx) ([]byte, error) {
-		return m.queries.CanonicalOdometerLogPayload(ctx, sqlcgen.CanonicalOdometerLogPayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		return m.queries.CanonicalOdometerLogPayload(ctx, syncdb.CanonicalOdometerLogPayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 	},
 	findApplied: func(ctx context.Context, m *mutationTx) (rowVersion, error) {
-		row, err := m.queries.FindOdometerLog(ctx, sqlcgen.FindOdometerLogParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		row, err := m.queries.FindOdometerLog(ctx, syncdb.FindOdometerLogParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 		return rowVersion{seq: row.ServerSeq, syncedAt: row.ServerSyncedAt}, err
 	},
 }
@@ -29,7 +29,7 @@ func (s odometerLogSnapshot) checkReferences(ctx context.Context, m *mutationTx)
 }
 
 func (s odometerLogSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
-	if err := m.queries.InsertOdometerLog(ctx, sqlcgen.InsertOdometerLogParams{
+	if err := m.queries.InsertOdometerLog(ctx, syncdb.InsertOdometerLogParams{
 		AccountID:      m.accountID,
 		ID:             m.mutation.EntityID,
 		VehicleID:      s.VehicleID,

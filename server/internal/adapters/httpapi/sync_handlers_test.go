@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
-	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
@@ -24,9 +23,7 @@ const (
 )
 
 type syncUserDependencies struct {
-	user.IPorts
-	registerCalls int
-	accountID     string
+	testUserPorts
 }
 
 func (d *syncUserDependencies) GetAndRefreshSession(_ context.Context, id string, _, _ time.Time) (*domain.Session, bool, error) {
@@ -43,16 +40,16 @@ func (d *syncUserDependencies) AccountByID(_ context.Context, id string) (*domai
 	return &domain.Account{ID: id, Email: "sync@example.test", Timezone: "UTC+07:00", AuthVersion: 1}, nil
 }
 
-func (d *syncUserDependencies) RegisterDevice(_ context.Context, accountID, _ string) (time.Time, error) {
+type syncDataDependencies struct {
+	datasync.IPorts
+	registerCalls, deviceCalls, mutationCalls, pullCalls int
+	accountID                                            string
+}
+
+func (d *syncDataDependencies) RegisterDevice(_ context.Context, accountID, _ string) (time.Time, error) {
 	d.registerCalls++
 	d.accountID = accountID
 	return time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC), nil
-}
-
-type syncDataDependencies struct {
-	datasync.IPorts
-	deviceCalls, mutationCalls, pullCalls int
-	accountID                             string
 }
 
 func (d *syncDataDependencies) DeviceRegistered(_ context.Context, accountID, _ string) (bool, error) {
@@ -130,16 +127,16 @@ func TestSyncAccountBindingHTTP(t *testing.T) {
 				continue // Read-only pull does not require CSRF.
 			}
 			t.Run(endpoint+"/"+test.name, func(t *testing.T) {
-				users, data := &syncUserDependencies{}, &syncDataDependencies{}
-				server := New(&Service{User: user.NewService(users, time.Hour), DataSync: datasync.NewService(data, 100, 100)}, config.Config{SessionTTL: time.Hour}, logging.NewNop())
+				data := &syncDataDependencies{}
+				server := New(&Service{User: newTestUserService(&syncUserDependencies{}), DataSync: datasync.NewService(data, 100, 100)}, config.Config{SessionTTL: time.Hour}, logging.NewNop())
 				response := syncHTTPRequest(server.Handler(), endpoint, test.expected, test.sid, test.cookie, test.header)
 				if response.Code != test.status {
 					t.Errorf("status=%d want=%d body=%s", response.Code, test.status, response.Body)
 				}
-				calls := users.registerCalls + data.deviceCalls + data.mutationCalls + data.pullCalls
+				calls := data.registerCalls + data.deviceCalls + data.mutationCalls + data.pullCalls
 				if test.status != 200 {
 					if calls != 0 {
-						t.Errorf("rejected request performed application work: users=%+v data=%+v", users, data)
+						t.Errorf("rejected request performed application work: data=%+v", data)
 					}
 					assertSyncError(t, response, test.status)
 					return
@@ -165,15 +162,11 @@ func TestSyncAccountBindingHTTP(t *testing.T) {
 				} else {
 					wantPull = 1
 				}
-				if users.registerCalls != wantRegister || data.deviceCalls != wantDevice || data.mutationCalls != wantMutation || data.pullCalls != wantPull {
-					t.Errorf("unexpected application calls: users=%+v data=%+v body=%s", users, data, response.Body)
+				if data.registerCalls != wantRegister || data.deviceCalls != wantDevice || data.mutationCalls != wantMutation || data.pullCalls != wantPull {
+					t.Errorf("unexpected application calls: data=%+v body=%s", data, response.Body)
 				}
-				accountID := data.accountID
-				if endpoint == "devices/register" {
-					accountID = users.accountID
-				}
-				if accountID != wantAccount {
-					t.Errorf("application identity=%q want=%q", accountID, wantAccount)
+				if data.accountID != wantAccount {
+					t.Errorf("application identity=%q want=%q", data.accountID, wantAccount)
 				}
 			})
 		}

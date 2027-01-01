@@ -11,7 +11,6 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres"
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/pgtest"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
@@ -22,7 +21,7 @@ import (
 func TestApplyMutationLogsStorageFailures(t *testing.T) {
 	t.Parallel()
 	core, logs := observer.New(zap.DebugLevel)
-	store, err := postgres.New(context.Background(), pgtest.StartDSN(t), logging.FromZap(zap.New(core)))
+	store, err := openTestStore(pgtest.StartDSN(t), logging.FromZap(zap.New(core)))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

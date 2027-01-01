@@ -11,16 +11,10 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 )
 
-type timezoneServicePorts struct {
-	user.IAccountStore
-	user.ISessionStore
-	user.ITokenStore
-}
-
 func TestUpdateTimezoneCanonicalPersistence(t *testing.T) {
 	store, _ := newTestStore(t)
 	id := newAccount(t, store)
-	service := user.NewService(timezoneServicePorts{IAccountStore: store}, time.Hour)
+	service := user.NewService(store, nil, nil, time.Hour)
 	for _, test := range []struct{ input, want string }{
 		{"UTC+07:00", "UTC+07:00"},
 		{"UTC-05:00", "UTC-05:00"},

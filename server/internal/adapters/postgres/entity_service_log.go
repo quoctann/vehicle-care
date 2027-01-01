@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 )
 
@@ -13,10 +13,10 @@ type serviceLogSnapshot struct{ datasync.ServiceLogPayload }
 var serviceLogHandler = entityHandler{
 	decode: decodeAs(datasync.DecodeServiceLog, func(p datasync.ServiceLogPayload) entitySnapshot { return serviceLogSnapshot{p} }),
 	canonical: func(ctx context.Context, m *mutationTx) ([]byte, error) {
-		return m.queries.CanonicalServiceLogPayload(ctx, sqlcgen.CanonicalServiceLogPayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		return m.queries.CanonicalServiceLogPayload(ctx, syncdb.CanonicalServiceLogPayloadParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 	},
 	lock: func(ctx context.Context, m *mutationTx) error {
-		_, err := m.queries.LockServiceLogForUpdate(ctx, sqlcgen.LockServiceLogForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
+		_, err := m.queries.LockServiceLogForUpdate(ctx, syncdb.LockServiceLogForUpdateParams{AccountID: m.accountID, ID: m.mutation.EntityID})
 		return err
 	},
 }
@@ -26,7 +26,7 @@ func (s serviceLogSnapshot) checkReferences(ctx context.Context, m *mutationTx) 
 }
 
 func (s serviceLogSnapshot) write(ctx context.Context, m *mutationTx, version rowVersion) (*rejection, error) {
-	if err := m.queries.UpsertServiceLog(ctx, sqlcgen.UpsertServiceLogParams{
+	if err := m.queries.UpsertServiceLog(ctx, syncdb.UpsertServiceLogParams{
 		AccountID:          m.accountID,
 		ID:                 m.mutation.EntityID,
 		VehicleID:          s.VehicleID,
