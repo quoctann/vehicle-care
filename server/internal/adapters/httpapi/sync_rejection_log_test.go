@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,9 +11,7 @@ import (
 
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zaptest/observer"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging/logtest"
 )
 
 func TestPushLogsRejectedMutations(t *testing.T) {
@@ -28,11 +27,11 @@ func TestPushLogsRejectedMutations(t *testing.T) {
 		{"client-controlled identifiers are bounded", secret, secret, `{"name":"ok"}`, 1, "invalid", "unknown"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			core, logs := observer.New(zap.WarnLevel)
+			logger, logs := logtest.New(t, slog.LevelWarn)
 			server := New(&Service{
 				User:     newTestUserService(&syncUserDependencies{}),
 				DataSync: datasync.NewService(&syncDataDependencies{}, 100, 100),
-			}, config.Config{SessionTTL: time.Hour}, logging.FromZap(zap.New(core)))
+			}, config.Config{SessionTTL: time.Hour}, logger)
 			body := fmt.Sprintf(`{"expected_account_id":%q,"device_id":%q,"mutations":[{"mutation_id":%q,"entity_type":%q,"operation":"create","entity_id":"22222222-2222-4222-8222-222222222222","payload":%s}]}`,
 				syncAccountA, syncDevice, test.mutationID, test.entityType, test.payload)
 			req := httptest.NewRequest(http.MethodPost, "/sync/push", strings.NewReader(body))
@@ -53,7 +52,7 @@ func TestPushLogsRejectedMutations(t *testing.T) {
 			if test.wantRecords == 0 {
 				return
 			}
-			fields := entries[0].ContextMap()
+			fields := entries[0]
 			if fields["code"] != "sync_mutation_rejected" || fields["mutation_id"] != test.wantMutationID ||
 				fields["entity_type"] != test.wantEntityType || fields["error_code"] != "validation_failed" || fields["request_id"] == nil {
 				t.Errorf("unexpected record: %v", fields)

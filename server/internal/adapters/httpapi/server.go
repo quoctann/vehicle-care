@@ -3,6 +3,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 const (
@@ -30,7 +30,7 @@ type IPinger interface {
 // Server owns the HTTP adapter and its transport configuration.
 type Server struct {
 	cfg     config.Config
-	logger  *logging.Logger
+	logger  *slog.Logger
 	router  *gin.Engine
 	pingers []IPinger
 
@@ -50,7 +50,7 @@ type Service struct {
 	APILimiter  RateLimiter
 }
 
-func New(svc *Service, cfg config.Config, logger *logging.Logger, pingers ...IPinger) *Server {
+func New(svc *Service, cfg config.Config, logger *slog.Logger, pingers ...IPinger) *Server {
 	if cfg.Environment == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}

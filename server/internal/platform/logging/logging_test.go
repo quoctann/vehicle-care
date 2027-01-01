@@ -6,15 +6,15 @@ import (
 	"testing"
 )
 
-func TestContextFields(t *testing.T) {
-	if len(ContextFields(context.Background())) != 0 {
+func TestContextAttrs(t *testing.T) {
+	if len(ContextAttrs(context.Background())) != 0 {
 		t.Fatal("unexpected empty context fields")
 	}
 	ctx := WithRequestID(context.Background(), "req_safe")
 	ctx = trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: trace.TraceID{1}, SpanID: trace.SpanID{1}, TraceFlags: trace.FlagsSampled,
 	}))
-	fields := ContextFields(ctx)
+	fields := ContextAttrs(ctx)
 	if len(fields) != 3 || fields[0].Key != "request_id" || fields[1].Key != "trace_id" || fields[2].Key != "span_id" {
 		t.Fatalf("fields=%v", fields)
 	}

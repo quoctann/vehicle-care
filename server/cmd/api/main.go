@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -27,7 +28,6 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/platform/config"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"github.com/quoctann/vehicle-care/server/internal/platform/observability"
-	"go.uber.org/zap"
 )
 
 // datasources holds every store the application uses. Services receive only the
@@ -54,23 +54,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	err = run(cfg, logger)
-	if err != nil {
+	if err := run(cfg, logger); err != nil {
 		// run returns fixed messages, never raw dependency errors.
-		logger.Error(stopped, zap.Error(err))
-	}
-	_ = logger.Sync()
-	if err != nil {
+		logger.Error(stopped, slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
 
-func run(cfg config.Config, logger *logging.Logger) error {
-	restoreStdLog, err := logger.RedirectStdLog()
-	if err != nil {
-		return fmt.Errorf("redirect standard log")
-	}
-	defer restoreStdLog()
+func run(cfg config.Config, logger *slog.Logger) error {
+	defer logging.RedirectStdLog(logger)()
 
 	shutdownTelemetry, err := observability.Init(context.Background(), cfg.Observability)
 	if err != nil {
@@ -148,10 +140,10 @@ func run(cfg config.Config, logger *logging.Logger) error {
 	return serve(ctx, server, logger)
 }
 
-func serve(ctx context.Context, server *http.Server, logger *logging.Logger) error {
+func serve(ctx context.Context, server *http.Server, logger *slog.Logger) error {
 	errorsCh := make(chan error, 1)
 	go func() { errorsCh <- server.ListenAndServe() }()
-	logger.Info("server listening", zap.String("address", server.Addr))
+	logger.Info("server listening", slog.String("address", server.Addr))
 
 	select {
 	case err := <-errorsCh:
@@ -187,7 +179,7 @@ func runAutoMigrate(cfg config.Config) error {
 	return migrations.Up(db)
 }
 
-func openDatasources(ctx context.Context, cfg config.Config, logger *logging.Logger) (*datasources, func(), error) {
+func openDatasources(ctx context.Context, cfg config.Config, logger *slog.Logger) (*datasources, func(), error) {
 	db, err := postgres.Open(ctx, cfg.Database.DSN())
 	if err != nil {
 		return nil, nil, err

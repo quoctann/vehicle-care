@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"go.uber.org/zap"
 
 	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
@@ -15,32 +15,32 @@ import (
 // only receives a generic result inside a 200 response. Raw errors and payloads
 // stay out of the record because they can carry user data.
 func (s *SyncStore) logMutationFailure(ctx context.Context, mutation domain.Mutation, status domain.MutationStatus, err error) {
-	fields := []zap.Field{
-		zap.String("code", "sync_mutation_failed"),
-		zap.String("mutation_id", mutation.MutationID),
-		zap.String("entity_type", string(mutation.EntityType)),
-		zap.String("status", string(status)),
+	fields := []slog.Attr{
+		slog.String("code", "sync_mutation_failed"),
+		slog.String("mutation_id", mutation.MutationID),
+		slog.String("entity_type", string(mutation.EntityType)),
+		slog.String("status", string(status)),
 	}
 
-	write := s.logger.TraceError
+	level := slog.LevelError
 	var pgErr *pgconn.PgError
 	switch {
 	case errors.As(err, &pgErr):
 		fields = append(fields,
-			zap.String("sqlstate", pgErr.Code),
-			zap.String("table", pgErr.TableName),
-			zap.String("constraint", pgErr.ConstraintName),
+			slog.String("sqlstate", pgErr.Code),
+			slog.String("table", pgErr.TableName),
+			slog.String("constraint", pgErr.ConstraintName),
 		)
 	case errors.Is(err, datasync.ErrInvalidPayload):
-		fields = append(fields, zap.String("reason", "invalid_payload"))
+		fields = append(fields, slog.String("reason", "invalid_payload"))
 	case errors.Is(err, context.Canceled):
 		// The client went away; nothing is wrong with the storage.
-		write = s.logger.TraceWarn
-		fields = append(fields, zap.String("reason", "canceled"))
+		level = slog.LevelWarn
+		fields = append(fields, slog.String("reason", "canceled"))
 	case errors.Is(err, context.DeadlineExceeded):
-		fields = append(fields, zap.String("reason", "timeout"))
+		fields = append(fields, slog.String("reason", "timeout"))
 	default:
-		fields = append(fields, zap.String("reason", "unavailable"))
+		fields = append(fields, slog.String("reason", "unavailable"))
 	}
-	write(ctx, "sync mutation failed", fields...)
+	s.logger.LogAttrs(ctx, level, "sync mutation failed", fields...)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"reflect"
 	"strings"
@@ -13,13 +14,11 @@ import (
 
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging/logtest"
 	"go.opentelemetry.io/otel"
 	otelcodes "go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 const secret = "SENTINEL_PRIVATE_MAIL_SECRET"
@@ -28,24 +27,28 @@ type stubSender struct{ err error }
 
 func (s stubSender) Send(context.Context, user.MailMessage) error { return s.err }
 
-func observe(sender user.IMailer) (*Observed, *observer.ObservedLogs) {
-	core, logs := observer.New(zap.DebugLevel)
-	return Observe(sender, logging.FromZap(zap.New(core))), logs
+func observe(t *testing.T, sender user.IMailer) (*Observed, *logtest.Records) {
+	t.Helper()
+	logger, logs := logtest.New(t, slog.LevelDebug)
+	return Observe(sender, logger), logs
 }
 
-// record returns the only entry without its variable latency.
-func record(t *testing.T, logs *observer.ObservedLogs) (zapcore.Level, map[string]any) {
+// record returns the level of the only entry and its own fields.
+func record(t *testing.T, logs *logtest.Records) (string, map[string]any) {
 	t.Helper()
 	entries := logs.TakeAll()
 	if len(entries) != 1 {
 		t.Fatalf("entries=%d, want 1", len(entries))
 	}
-	fields := entries[0].ContextMap()
-	if strings.Contains(entries[0].Message+fmt.Sprint(fields), secret) {
-		t.Fatalf("secret leaked into log: %s %v", entries[0].Message, fields)
+	fields := entries[0]
+	if strings.Contains(fmt.Sprint(fields), secret) {
+		t.Fatalf("secret leaked into log: %v", fields)
 	}
-	delete(fields, "latency")
-	return entries[0].Level, fields
+	level, _ := fields["level"].(string)
+	for _, key := range []string{"ts", "level", "msg", "caller", "latency"} {
+		delete(fields, key)
+	}
+	return level, fields
 }
 
 func secretMessage() user.MailMessage {
@@ -57,16 +60,16 @@ func TestObservedSendOutcomes(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		err   error
-		level zapcore.Level
+		level string
 		want  map[string]any
 	}{
-		{"accepted", nil, zap.InfoLevel, map[string]any{"code": "mail_accepted"}},
-		{"unclassified", errors.New(secret), zap.ErrorLevel, map[string]any{"code": "mail_delivery_failed", "stage": "unknown", "reason": "unknown"}},
-		{"timeout", &DeliveryError{Stage: "connect", Reason: "timeout"}, zap.ErrorLevel, map[string]any{"code": "mail_delivery_failed", "stage": "connect", "reason": "timeout"}},
-		{"rejected", &DeliveryError{Stage: "auth", Reason: "rejected", Code: 535, EnhancedCode: "5.7.8"}, zap.ErrorLevel, map[string]any{"code": "mail_delivery_failed", "stage": "auth", "reason": "rejected", "smtp_code": int64(535), "smtp_enhanced_code": "5.7.8"}},
+		{"accepted", nil, "info", map[string]any{"code": "mail_accepted"}},
+		{"unclassified", errors.New(secret), "error", map[string]any{"code": "mail_delivery_failed", "stage": "unknown", "reason": "unknown"}},
+		{"timeout", &DeliveryError{Stage: "connect", Reason: "timeout"}, "error", map[string]any{"code": "mail_delivery_failed", "stage": "connect", "reason": "timeout"}},
+		{"rejected", &DeliveryError{Stage: "auth", Reason: "rejected", Code: 535, EnhancedCode: "5.7.8"}, "error", map[string]any{"code": "mail_delivery_failed", "stage": "auth", "reason": "rejected", "smtp_code": float64(535), "smtp_enhanced_code": "5.7.8"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			sender, logs := observe(stubSender{test.err})
+			sender, logs := observe(t, stubSender{test.err})
 			if err := sender.Send(ctx, secretMessage()); !errors.Is(err, test.err) {
 				t.Fatalf("err=%v, want %v", err, test.err)
 			}
@@ -80,27 +83,27 @@ func TestObservedSendOutcomes(t *testing.T) {
 }
 
 func TestObservedSendBoundsPurposeAndReportsMissingHTML(t *testing.T) {
-	sender, logs := observe(stubSender{})
+	sender, logs := observe(t, stubSender{})
 	if err := sender.Send(context.Background(), user.MailMessage{To: secret, Text: secret, Purpose: secret}); err != nil {
 		t.Fatal(err)
 	}
-	entries := logs.All()
-	if len(entries) != 2 || entries[0].Level != zap.WarnLevel || entries[0].ContextMap()["code"] != "mail_html_missing" || entries[0].ContextMap()["purpose"] != "unknown" {
+	entries := logs.TakeAll()
+	if len(entries) != 2 || entries[0]["level"] != "warn" || entries[0]["code"] != "mail_html_missing" || entries[0]["purpose"] != "unknown" {
 		t.Fatalf("entries=%v", entries)
 	}
 }
 
 func TestMailSkippedLevels(t *testing.T) {
-	for reason, want := range map[user.MailSkipReason]zapcore.Level{
-		user.MailSkipAccountNotFound:    zap.InfoLevel,
-		user.MailSkipAlreadyVerified:    zap.InfoLevel,
-		user.MailSkipNoPassword:         zap.InfoLevel,
-		user.MailSkipRateLimited:        zap.WarnLevel,
-		user.MailSkipLimiterUnavailable: zap.ErrorLevel,
-		user.MailSkipStoreUnavailable:   zap.ErrorLevel,
-		user.MailSkipNotConfigured:      zap.ErrorLevel,
+	for reason, want := range map[user.MailSkipReason]string{
+		user.MailSkipAccountNotFound:    "info",
+		user.MailSkipAlreadyVerified:    "info",
+		user.MailSkipNoPassword:         "info",
+		user.MailSkipRateLimited:        "warn",
+		user.MailSkipLimiterUnavailable: "error",
+		user.MailSkipStoreUnavailable:   "error",
+		user.MailSkipNotConfigured:      "error",
 	} {
-		sender, logs := observe(stubSender{})
+		sender, logs := observe(t, stubSender{})
 		sender.MailSkipped(context.Background(), user.TokenKindReset, reason)
 		level, fields := record(t, logs)
 		if level != want || fields["code"] != "mail_skipped" || fields["reason"] != string(reason) || fields["purpose"] != "reset" {
@@ -116,7 +119,7 @@ func TestObservedSendSpan(t *testing.T) {
 	otel.SetTracerProvider(provider)
 	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
 
-	sender, logs := observe(stubSender{&DeliveryError{Stage: "connect", Reason: "refused"}})
+	sender, logs := observe(t, stubSender{&DeliveryError{Stage: "connect", Reason: "refused"}})
 	_ = sender.Send(context.Background(), secretMessage())
 	spans := exporter.GetSpans()
 	if len(spans) != 1 || spans[0].Name != "mail.send" || spans[0].Status.Code != otelcodes.Error {

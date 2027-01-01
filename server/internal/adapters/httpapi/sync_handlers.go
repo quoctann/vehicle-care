@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -9,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	app "github.com/quoctann/vehicle-care/server/internal/application"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
-	"go.uber.org/zap"
 )
 
 func (s *Server) registerDevice(c *gin.Context) {
@@ -79,11 +79,11 @@ func (s *Server) logRejectedMutations(c *gin.Context, mutations []domain.Mutatio
 		if mutations[i].EntityType.IsSupported() {
 			entityType = string(mutations[i].EntityType)
 		}
-		s.logger.TraceWarn(c.Request.Context(), "sync mutation rejected",
-			zap.String("code", "sync_mutation_rejected"),
-			zap.String("mutation_id", mutationID),
-			zap.String("entity_type", entityType),
-			zap.String("error_code", string(result.ErrorCode)),
+		s.logger.WarnContext(c.Request.Context(), "sync mutation rejected",
+			slog.String("code", "sync_mutation_rejected"),
+			slog.String("mutation_id", mutationID),
+			slog.String("entity_type", entityType),
+			slog.String("error_code", string(result.ErrorCode)),
 		)
 	}
 }

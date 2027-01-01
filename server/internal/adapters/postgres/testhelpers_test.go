@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ type testStore struct {
 	*postgres.SyncStore
 }
 
-func openTestStore(dsn string, logger *logging.Logger) (*testStore, error) {
+func openTestStore(dsn string, logger *slog.Logger) (*testStore, error) {
 	db, err := postgres.Open(context.Background(), dsn)
 	if err != nil {
 		return nil, err

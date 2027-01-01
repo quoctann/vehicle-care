@@ -3,15 +3,14 @@ package smtp
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/zap"
 )
 
 // Observed records the outcome of every account mail, sent or not. API
@@ -19,7 +18,7 @@ import (
 // only place a failure shows up.
 type Observed struct {
 	sender user.IMailer
-	logger *logging.Logger
+	logger *slog.Logger
 }
 
 var (
@@ -28,7 +27,7 @@ var (
 )
 
 // Observe never records the recipient, token, message, URL or raw SMTP error.
-func Observe(sender user.IMailer, logger *logging.Logger) *Observed {
+func Observe(sender user.IMailer, logger *slog.Logger) *Observed {
 	return &Observed{sender: sender, logger: logger}
 }
 
@@ -40,19 +39,19 @@ func (o *Observed) Send(ctx context.Context, message user.MailMessage) error {
 	defer span.End()
 
 	if message.HTML == "" {
-		o.logger.TraceWarn(ctx, "account mail has no HTML part",
-			zap.String("code", "mail_html_missing"),
-			zap.String("purpose", purpose),
+		o.logger.WarnContext(ctx, "account mail has no HTML part",
+			slog.String("code", "mail_html_missing"),
+			slog.String("purpose", purpose),
 		)
 	}
 
 	started := time.Now()
 	err := o.sender.Send(ctx, message)
-	latency := zap.Duration("latency", time.Since(started))
+	latency := slog.Duration("latency", time.Since(started))
 	if err == nil {
 		// The provider took the message; it may still bounce or be filtered.
-		o.logger.TraceInfo(ctx, "account mail accepted by provider",
-			zap.String("code", "mail_accepted"), zap.String("purpose", purpose), latency)
+		o.logger.InfoContext(ctx, "account mail accepted by provider",
+			slog.String("code", "mail_accepted"), slog.String("purpose", purpose), latency)
 		return nil
 	}
 
@@ -61,36 +60,36 @@ func (o *Observed) Send(ctx context.Context, message user.MailMessage) error {
 	span.SetStatus(codes.Error, "")
 	span.SetAttributes(attribute.String("mail.stage", failure.Stage), attribute.String("mail.reason", failure.Reason))
 
-	fields := []zap.Field{
-		zap.String("code", "mail_delivery_failed"),
-		zap.String("purpose", purpose),
-		zap.String("stage", failure.Stage),
-		zap.String("reason", failure.Reason),
+	fields := []slog.Attr{
+		slog.String("code", "mail_delivery_failed"),
+		slog.String("purpose", purpose),
+		slog.String("stage", failure.Stage),
+		slog.String("reason", failure.Reason),
 		latency,
 	}
 	if failure.Code != 0 {
-		fields = append(fields, zap.Int("smtp_code", failure.Code))
+		fields = append(fields, slog.Int("smtp_code", failure.Code))
 	}
 	if failure.EnhancedCode != "" {
-		fields = append(fields, zap.String("smtp_enhanced_code", failure.EnhancedCode))
+		fields = append(fields, slog.String("smtp_enhanced_code", failure.EnhancedCode))
 	}
-	o.logger.TraceError(ctx, "account mail delivery failed", fields...)
+	o.logger.LogAttrs(ctx, slog.LevelError, "account mail delivery failed", fields...)
 	return err
 }
 
 // MailSkipped records mail that was never handed to the provider.
 func (o *Observed) MailSkipped(ctx context.Context, purpose user.TokenKind, reason user.MailSkipReason) {
-	write := o.logger.TraceInfo
+	level := slog.LevelInfo
 	switch reason {
 	case user.MailSkipRateLimited:
-		write = o.logger.TraceWarn
+		level = slog.LevelWarn
 	case user.MailSkipLimiterUnavailable, user.MailSkipStoreUnavailable, user.MailSkipNotConfigured:
-		write = o.logger.TraceError
+		level = slog.LevelError
 	}
-	write(ctx, "account mail skipped",
-		zap.String("code", "mail_skipped"),
-		zap.String("purpose", boundedPurpose(string(purpose))),
-		zap.String("reason", string(reason)),
+	o.logger.LogAttrs(ctx, level, "account mail skipped",
+		slog.String("code", "mail_skipped"),
+		slog.String("purpose", boundedPurpose(string(purpose))),
+		slog.String("reason", string(reason)),
 	)
 }
 
