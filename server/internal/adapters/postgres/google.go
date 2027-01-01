@@ -5,11 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/seed"
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/accountdb"
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 )
@@ -19,7 +17,7 @@ import (
 // The subject advisory lock serializes signup retries before account creation.
 // Existing profile fields are not overwritten, and email uniqueness never
 // authorizes linking an existing account.
-func (s *Store) GoogleAccount(ctx context.Context, subject, email, name string, verified bool) (*domain.Account, error) {
+func (s *AccountStore) GoogleAccount(ctx context.Context, subject, email, name string, verified bool) (*domain.Account, error) {
 	if strings.TrimSpace(subject) == "" {
 		return nil, user.ErrGoogleInvalidIdentity
 	}
@@ -30,7 +28,7 @@ func (s *Store) GoogleAccount(ctx context.Context, subject, email, name string, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	qtx := sqlcgen.New(tx)
+	qtx := accountdb.New(tx)
 
 	// lock by application subject instead of row locking, since the account may
 	// not exist yet
@@ -60,7 +58,7 @@ func (s *Store) GoogleAccount(ctx context.Context, subject, email, name string, 
 		acc.Name = &name
 	}
 
-	if err := qtx.InsertAccount(ctx, sqlcgen.InsertAccountParams{
+	if err := qtx.InsertAccount(ctx, accountdb.InsertAccountParams{
 		ID:            acc.ID,
 		Email:         acc.Email,
 		Name:          nullableString(acc.Name),
@@ -73,15 +71,11 @@ func (s *Store) GoogleAccount(ctx context.Context, subject, email, name string, 
 		return nil, err
 	}
 
-	if err := qtx.CreateAccountSequence(ctx, acc.ID); err != nil {
+	if err := startAccountSync(ctx, tx, acc.ID); err != nil {
 		return nil, err
 	}
 
-	if err := seed.SeedAccountPartTypes(ctx, qtx, acc.ID, time.Now().UTC()); err != nil {
-		return nil, err
-	}
-
-	if err := qtx.InsertGoogleIdentity(ctx, sqlcgen.InsertGoogleIdentityParams{AccountID: acc.ID, Subject: subject}); err != nil {
+	if err := qtx.InsertGoogleIdentity(ctx, accountdb.InsertGoogleIdentityParams{AccountID: acc.ID, Subject: subject}); err != nil {
 		return nil, err
 	}
 
@@ -95,7 +89,7 @@ func (s *Store) GoogleAccount(ctx context.Context, subject, email, name string, 
 // LinkGoogle attaches a subject only if the account is still at the auth
 // version that was reauthenticated before redirecting to Google. Row locks and
 // unique constraints preserve that precondition under concurrent callbacks.
-func (s *Store) LinkGoogle(ctx context.Context, accountID, subject string, expectedAuthVersion int64) error {
+func (s *AccountStore) LinkGoogle(ctx context.Context, accountID, subject string, expectedAuthVersion int64) error {
 	if strings.TrimSpace(subject) == "" {
 		return user.ErrGoogleInvalidIdentity
 	}
@@ -106,7 +100,7 @@ func (s *Store) LinkGoogle(ctx context.Context, accountID, subject string, expec
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	qtx := sqlcgen.New(tx)
+	qtx := accountdb.New(tx)
 
 	if err := qtx.LockGoogleSubject(ctx, subject); err != nil {
 		return err
@@ -123,7 +117,7 @@ func (s *Store) LinkGoogle(ctx context.Context, accountID, subject string, expec
 		return user.ErrAuthVersionChanged
 	}
 
-	err = qtx.InsertGoogleIdentity(ctx, sqlcgen.InsertGoogleIdentityParams{AccountID: accountID, Subject: subject})
+	err = qtx.InsertGoogleIdentity(ctx, accountdb.InsertGoogleIdentityParams{AccountID: accountID, Subject: subject})
 	if isUniqueViolation(err, "auth_identities_provider_subject_key") {
 		return user.ErrGoogleIdentityLinked
 	}
@@ -137,6 +131,6 @@ func (s *Store) LinkGoogle(ctx context.Context, accountID, subject string, expec
 	return tx.Commit()
 }
 
-func (s *Store) GoogleLinked(ctx context.Context, accountID string) (bool, error) {
+func (s *AccountStore) GoogleLinked(ctx context.Context, accountID string) (bool, error) {
 	return s.queries.GoogleLinked(ctx, accountID)
 }

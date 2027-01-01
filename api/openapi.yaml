@@ -1,0 +1,783 @@
+openapi: 3.0.3
+info:
+  title: Vehicle Care API
+  version: 1.0.0
+  description: |
+    Source of truth for the HTTP contract. The client generates its types from
+    this file (`make generate-api`); the server checks its real routes, requests
+    and responses against it in `internal/adapters/httpapi/openapi_test.go`.
+
+    The wire is snake_case. Protocol rules that a schema cannot express (FIFO
+    push, idempotent retry, bounded pull, recovery) live in `.docs/decision.md`.
+servers:
+  - url: /
+    description: Same origin as the web app, through its nginx proxy.
+  - url: http://localhost:8080
+    description: Local API.
+tags:
+  - name: auth
+  - name: google
+    description: Google sign-in and account linking.
+  - name: account
+  - name: sync
+  - name: health
+    description: Probes. Not exposed through the public proxy.
+
+# Everything needs a session unless an operation says otherwise. POST requests
+# made with a session also need the csrf_token cookie repeated in X-CSRF-Token.
+security:
+  - session: []
+
+paths:
+  /health/live:
+    get:
+      tags: [health]
+      operationId: getLiveness
+      security: []
+      responses:
+        '200':
+          description: The process is running.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      security: []
+      responses:
+        '200':
+          description: PostgreSQL and Redis answered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: A dependency is unreachable. This is not the usual error body.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  /auth/signup:
+    post:
+      tags: [auth]
+      operationId: signup
+      description: Creates the account and signs in at once; an unverified email does not block the app.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignupRequest' }
+      responses:
+        '201':
+          description: Created. Sets the `sid` and `csrf_token` cookies.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignupResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Signed in. Sets the `sid` and `csrf_token` cookies.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/verify-email:
+    post:
+      tags: [auth]
+      operationId: verifyEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyEmailRequest' }
+      responses:
+        '200':
+          description: Verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyEmailResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/verify-email/resend:
+    post:
+      tags: [auth]
+      operationId: resendVerification
+      description: Always answers the same way, so it reveals neither the account nor the delivery result.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Accepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/password/forgot:
+    post:
+      tags: [auth]
+      operationId: forgotPassword
+      description: Always answers the same way, so it reveals neither the account nor the delivery result.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Accepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/password/reset:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      description: Ends every session of the account and does not sign in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '200':
+          description: Password changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResetPasswordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/session:
+    get:
+      tags: [auth]
+      operationId: getSession
+      responses:
+        '200':
+          description: The signed-in account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '204':
+          description: Signed out. Clears both cookies.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/google/start:
+    get:
+      tags: [google]
+      operationId: googleStart
+      description: Full-page navigation, never fetch. Errors also redirect, to `/sign-in?google_error=<code>`.
+      security: []
+      responses:
+        '302': { $ref: '#/components/responses/Redirect' }
+  /auth/google/callback:
+    get:
+      tags: [google]
+      operationId: googleCallback
+      description: Registered with Google as the redirect URI. The single-use state authorizes it, not the session.
+      security: []
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '302': { $ref: '#/components/responses/Redirect' }
+  /auth/google/status:
+    get:
+      tags: [google]
+      operationId: getGoogleStatus
+      parameters:
+        - $ref: '#/components/parameters/ExpectedAccountId'
+      responses:
+        '200':
+          description: Whether Google is enabled and linked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoogleStatusResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/google/link:
+    post:
+      tags: [google]
+      operationId: linkGoogle
+      description: |
+        Re-checks the password, then returns the URL to navigate to. A 409 or 503
+        may carry a Google code (`already_linked`, `unavailable`) as its message.
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleLinkRequest' }
+      responses:
+        '200':
+          description: Navigate to this URL.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoogleLinkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /account/timezone:
+    post:
+      tags: [account]
+      operationId: updateAccountTimezone
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountTimezoneRequest' }
+      responses:
+        '200':
+          description: The updated account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /devices/register:
+    post:
+      tags: [sync]
+      operationId: registerDevice
+      description: Required once per device before its first push. Repeating it returns the original time.
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterDeviceRequest' }
+      responses:
+        '200':
+          description: Registered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisterDeviceResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /sync/push:
+    post:
+      tags: [sync]
+      operationId: pushMutations
+      description: |
+        Applies mutations in order, each in its own transaction. Processing stops
+        at the first `rejected` or `retryable_error`, so `results` may be shorter
+        than `mutations`. Those failures are still HTTP 200.
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushRequest' }
+      responses:
+        '200':
+          description: One result per processed mutation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /sync/pull:
+    get:
+      tags: [sync]
+      operationId: pullChanges
+      parameters:
+        - $ref: '#/components/parameters/ExpectedAccountId'
+        - name: after_seq
+          in: query
+          description: Changes after this sequence.
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          description: The server lowers it to its own maximum.
+          schema: { type: integer, minimum: 1, default: 100 }
+        - name: until_seq
+          in: query
+          description: Repeat the value from the first page, so every page shares one upper bound.
+          schema: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '200':
+          description: One page of changes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PullResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /part-types:
+    get:
+      tags: [sync]
+      operationId: listPartTypes
+      description: Read-only view of the catalog. Clients replicate it through `/sync/pull`.
+      responses:
+        '200':
+          description: Every part type of the account, inactive ones included.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartTypesResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: sid
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+
+  parameters:
+    ExpectedAccountId:
+      name: expected_account_id
+      in: query
+      required: true
+      description: The account the tab believes is signed in. A stale-tab check, never an authorization source.
+      schema: { type: string, format: uuid }
+
+  responses:
+    Accepted:
+      description: Accepted. Says nothing about whether mail was sent.
+      content:
+        application/json:
+          schema: { type: object, maxProperties: 0 }
+    Redirect:
+      description: Redirect to Google or to a fixed page of the web app.
+      headers:
+        Location:
+          required: true
+          schema: { type: string }
+    BadRequest:
+      description: The request is invalid (`validation_failed`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    Unauthorized:
+      description: Wrong credentials (`auth_invalid`) or no session (`session_expired`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    Forbidden:
+      description: Bad CSRF token (`validation_failed`) or unregistered device (`ownership_invalid`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    Conflict:
+      description: The email is taken, or the session now belongs to another account (`validation_failed`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    TooLarge:
+      description: The body exceeds 1 MiB (`validation_failed`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    RateLimited:
+      description: Over quota (`rate_limited`).
+      headers:
+        Retry-After:
+          required: true
+          description: Seconds to wait.
+          schema: { type: integer, minimum: 1 }
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    InternalError:
+      description: Unexpected failure (`internal_error`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    Unavailable:
+      description: A dependency such as the rate limiter is down (`internal_error`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, ready, unavailable] }
+
+    ApiErrorCode:
+      type: string
+      enum: [auth_invalid, session_expired, validation_failed, ownership_invalid, rate_limited, internal_error]
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable, request_id]
+          properties:
+            code: { $ref: '#/components/schemas/ApiErrorCode' }
+            message: { type: string, description: English text for developers; the client translates by code. }
+            retryable: { type: boolean }
+            request_id: { type: string }
+
+    Account:
+      type: object
+      required: [id, email, name, timezone, email_verified]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string, nullable: true }
+        timezone: { type: string, description: 'Fixed offset such as `UTC+07:00`, never an IANA name.' }
+        email_verified: { type: boolean }
+    AccountResponse:
+      type: object
+      required: [account]
+      properties:
+        account: { $ref: '#/components/schemas/Account' }
+    SignupRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string, description: 8 to 72 bytes of UTF-8. }
+        name: { type: string }
+    SignupResponse:
+      type: object
+      required: [status, email]
+      properties:
+        status: { type: string, enum: [verification_required] }
+        email: { type: string }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    EmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+    VerifyEmailRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    VerifyEmailResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [verified] }
+    ResetPasswordRequest:
+      type: object
+      required: [token, new_password]
+      properties:
+        token: { type: string }
+        new_password: { type: string, description: 8 to 72 bytes of UTF-8. }
+    ResetPasswordResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [reset] }
+    GoogleStatusResponse:
+      type: object
+      required: [enabled, linked, has_password]
+      properties:
+        enabled: { type: boolean }
+        linked: { type: boolean }
+        has_password: { type: boolean }
+    GoogleLinkRequest:
+      type: object
+      required: [password, expected_account_id]
+      properties:
+        password: { type: string }
+        expected_account_id: { type: string, format: uuid }
+    GoogleLinkResponse:
+      type: object
+      required: [authorization_url]
+      properties:
+        authorization_url: { type: string }
+    UpdateAccountTimezoneRequest:
+      type: object
+      required: [timezone]
+      properties:
+        timezone: { type: string, example: 'UTC+07:00' }
+        expected_account_id: { type: string, format: uuid }
+
+    RegisterDeviceRequest:
+      type: object
+      required: [expected_account_id, device_id, platform, app_version]
+      properties:
+        expected_account_id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        platform: { type: string }
+        app_version: { type: string }
+    RegisterDeviceResponse:
+      type: object
+      required: [account_id, device_id, registered_at]
+      properties:
+        account_id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        registered_at: { type: string, format: date-time }
+
+    SyncEntityType:
+      type: string
+      enum: [vehicle, reminder_config, odometer_log, fuel_log, service_log, part_type]
+    SyncOperation:
+      type: string
+      enum: [create, update]
+
+    # Payloads are full snapshots, not patches. Clients must send every key; on an
+    # update the server keeps the stored value of a key that an older client does
+    # not know, while an explicit null clears it.
+    VehiclePayload:
+      type: object
+      required: [name, plate_number, archived_at, deleted_at, due_soon_ratio]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 500 }
+        plate_number: { type: string, nullable: true, maxLength: 2000 }
+        archived_at: { type: string, format: date-time, nullable: true }
+        deleted_at: { type: string, format: date-time, nullable: true }
+        due_soon_ratio: { type: number, nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+    ReminderConfigPayload:
+      type: object
+      description: At least one of `interval_km` and `interval_days` must be set.
+      required: [vehicle_id, part_type_id, interval_km, interval_days, baseline_odometer_km, baseline_date, enabled, deleted_at]
+      properties:
+        vehicle_id: { type: string, format: uuid }
+        part_type_id: { type: string, format: uuid }
+        interval_km: { type: number, nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 99999999.99 }
+        interval_days: { type: integer, nullable: true, minimum: 1, maximum: 2147483647 }
+        baseline_odometer_km: { type: number, nullable: true, minimum: 0, maximum: 99999999.99 }
+        baseline_date: { type: string, format: date, nullable: true }
+        enabled: { type: boolean }
+        deleted_at: { type: string, format: date-time, nullable: true }
+    OdometerLogPayload:
+      type: object
+      required: [vehicle_id, odometer_km, recorded_at, source, note]
+      properties:
+        vehicle_id: { type: string, format: uuid }
+        odometer_km: { type: number, minimum: 0, maximum: 99999999.99 }
+        recorded_at: { type: string, format: date-time }
+        source: { type: string, enum: [manual, fuel] }
+        note: { type: string, nullable: true, maxLength: 2000 }
+    FuelLogPayload:
+      type: object
+      required: [vehicle_id, recorded_at, liters, cost, note, odometer_log_id, is_full_tank, deleted_at]
+      properties:
+        vehicle_id: { type: string, format: uuid }
+        recorded_at: { type: string, format: date-time }
+        liters: { type: number, nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 9999.99 }
+        cost: { type: number, nullable: true, minimum: 0, maximum: 99999999.99, description: VND with at most two decimals. }
+        note: { type: string, nullable: true, maxLength: 2000 }
+        odometer_log_id: { type: string, format: uuid, nullable: true }
+        is_full_tank: { type: boolean }
+        deleted_at: { type: string, format: date-time, nullable: true }
+    ServiceLogPayload:
+      type: object
+      required: [vehicle_id, part_type_id, serviced_at, odometer_km_snapshot, cost, note, deleted_at]
+      properties:
+        vehicle_id: { type: string, format: uuid }
+        part_type_id: { type: string, format: uuid }
+        serviced_at: { type: string, format: date-time }
+        odometer_km_snapshot: { type: number, nullable: true, minimum: 0, maximum: 99999999.99 }
+        cost: { type: number, nullable: true, minimum: 0, maximum: 99999999.99, description: VND with at most two decimals. }
+        note: { type: string, nullable: true, maxLength: 2000 }
+        deleted_at: { type: string, format: date-time, nullable: true }
+    PartTypePayload:
+      type: object
+      required: [code, name, display_order, active]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Open vocabulary. A custom entry must use its own entity ID.
+        name: { type: string, minLength: 1, maxLength: 500 }
+        display_order: { type: integer, minimum: 0, maximum: 2147483647 }
+        active: { type: boolean }
+
+    # Ties each entity type to its operations and payload. Odometer logs are
+    # append-only, so they can only be created.
+    SyncEntity:
+      oneOf:
+        - type: object
+          required: [entity_type, operation, payload]
+          properties:
+            entity_type: { type: string, enum: [vehicle] }
+            operation: { $ref: '#/components/schemas/SyncOperation' }
+            payload: { $ref: '#/components/schemas/VehiclePayload' }
+        - type: object
+          required: [entity_type, operation, payload]
+          properties:
+            entity_type: { type: string, enum: [reminder_config] }
+            operation: { $ref: '#/components/schemas/SyncOperation' }
+            payload: { $ref: '#/components/schemas/ReminderConfigPayload' }
+        - type: object
+          required: [entity_type, operation, payload]
+          properties:
+            entity_type: { type: string, enum: [odometer_log] }
+            operation: { type: string, enum: [create] }
+            payload: { $ref: '#/components/schemas/OdometerLogPayload' }
+        - type: object
+          required: [entity_type, operation, payload]
+          properties:
+            entity_type: { type: string, enum: [fuel_log] }
+            operation: { $ref: '#/components/schemas/SyncOperation' }
+            payload: { $ref: '#/components/schemas/FuelLogPayload' }
+        - type: object
+          required: [entity_type, operation, payload]
+          properties:
+            entity_type: { type: string, enum: [service_log] }
+            operation: { $ref: '#/components/schemas/SyncOperation' }
+            payload: { $ref: '#/components/schemas/ServiceLogPayload' }
+        - type: object
+          required: [entity_type, operation, payload]
+          properties:
+            entity_type: { type: string, enum: [part_type] }
+            operation: { $ref: '#/components/schemas/SyncOperation' }
+            payload: { $ref: '#/components/schemas/PartTypePayload' }
+    PushMutation:
+      allOf:
+        - $ref: '#/components/schemas/SyncEntity'
+        - type: object
+          required: [mutation_id, entity_id]
+          properties:
+            mutation_id: { type: string, format: uuid, description: Idempotency key. A retry must keep it. }
+            entity_id: { type: string, format: uuid }
+    PushRequest:
+      type: object
+      required: [expected_account_id, device_id, mutations]
+      properties:
+        expected_account_id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        mutations:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/PushMutation' }
+    MutationResultStatus:
+      type: string
+      enum: [applied, duplicate, rejected, retryable_error]
+    MutationResult:
+      type: object
+      description: |
+        `applied` and `duplicate` carry the sequence and time; the other two carry
+        the error fields.
+      required: [mutation_id, status]
+      properties:
+        mutation_id: { type: string }
+        status: { $ref: '#/components/schemas/MutationResultStatus' }
+        server_seq: { type: integer, format: int64, minimum: 1 }
+        server_synced_at: { type: string, format: date-time }
+        error_code: { $ref: '#/components/schemas/ApiErrorCode' }
+        error_message: { type: string }
+        retryable: { type: boolean }
+    PushResponse:
+      type: object
+      required: [account_id, results]
+      properties:
+        account_id: { type: string, format: uuid }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/MutationResult' }
+    PullChange:
+      allOf:
+        - $ref: '#/components/schemas/SyncEntity'
+        - type: object
+          required: [server_seq, entity_id, server_synced_at]
+          properties:
+            server_seq: { type: integer, format: int64, minimum: 1 }
+            entity_id: { type: string, format: uuid }
+            server_synced_at: { type: string, format: date-time }
+    PullResponse:
+      type: object
+      required: [account_id, changes, next_cursor, until_seq, has_more, server_time]
+      properties:
+        account_id: { type: string, format: uuid }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/PullChange' }
+        next_cursor: { type: integer, format: int64, minimum: 0 }
+        until_seq: { type: integer, format: int64, minimum: 0 }
+        has_more: { type: boolean }
+        server_time: { type: string, format: date-time, description: For observability only. Never resolve conflicts with it. }
+
+    PartType:
+      type: object
+      required: [id, code, name, display_order, active, account_id, server_seq, server_synced_at]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        display_order: { type: integer }
+        active: { type: boolean }
+        account_id: { type: string, format: uuid }
+        server_seq: { type: integer, format: int64, minimum: 1 }
+        server_synced_at: { type: string, format: date-time }
+    PartTypesResponse:
+      type: object
+      required: [part_types]
+      properties:
+        part_types:
+          type: array
+          items: { $ref: '#/components/schemas/PartType' }

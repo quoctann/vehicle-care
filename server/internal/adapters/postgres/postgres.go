@@ -1,8 +1,9 @@
-// Package postgres implements the account and sync storage ports (see
-// application/user.Dependencies and application/datasync.Dependencies) on
-// top of PostgreSQL. sqlx owns connection setup and transaction orchestration;
-// sqlc (internal/adapters/postgres/sqlcgen) owns typed, generated queries
-// that never cross this package boundary.
+// Package postgres implements the account and sync storage ports (port.go in
+// application/user and application/datasync) on top of PostgreSQL. AccountStore
+// and SyncStore share one pool but see only their own queries. sqlx owns
+// connection setup and transaction orchestration; sqlc (sqlcgen/accountdb and
+// sqlcgen/syncdb) owns typed, generated queries that never cross this package
+// boundary.
 package postgres
 
 import (
@@ -13,11 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
-
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
-	"github.com/quoctann/vehicle-care/server/internal/application/datasync"
-	"github.com/quoctann/vehicle-care/server/internal/application/user"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
 // Pool tuning defaults. These are conservative values for a single API
@@ -30,23 +26,14 @@ const (
 	defaultConnMaxIdleTime = 5 * time.Minute
 )
 
-// Store implements the account and sync storage ports consumed by the user
-// and datasync application services.
-type Store struct {
-	db      *sqlx.DB
-	queries *sqlcgen.Queries
-	logger  *logging.Logger
+// DB is the connection pool that the stores in this package share.
+type DB struct {
+	pool *sqlx.DB
 }
 
-var (
-	_ user.IAccountStore = (*Store)(nil)
-	_ datasync.IPorts    = (*Store)(nil)
-)
-
-// New opens a PostgreSQL connection pool for dsn and verifies connectivity
-// with a ping before returning. logger records mutation failures that the sync
-// protocol reports to clients only as a generic result.
-func New(ctx context.Context, dsn string, logger *logging.Logger) (*Store, error) {
+// Open opens a PostgreSQL connection pool for dsn and verifies connectivity
+// with a ping before returning.
+func Open(ctx context.Context, dsn string) (*DB, error) {
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: open: %w", err)
@@ -68,18 +55,18 @@ func New(ctx context.Context, dsn string, logger *logging.Logger) (*Store, error
 		return nil, fmt.Errorf("postgres: ping: %w", err)
 	}
 
-	return &Store{db: db, queries: sqlcgen.New(db), logger: logger}, nil
+	return &DB{pool: db}, nil
 }
 
 // Ping reports whether the database is reachable.
-func (s *Store) Ping(ctx context.Context) error {
-	if err := s.db.PingContext(ctx); err != nil {
+func (d *DB) Ping(ctx context.Context) error {
+	if err := d.pool.PingContext(ctx); err != nil {
 		return fmt.Errorf("postgres: ping: %w", err)
 	}
 	return nil
 }
 
 // Close releases the underlying connection pool.
-func (s *Store) Close() error {
-	return s.db.Close()
+func (d *DB) Close() error {
+	return d.pool.Close()
 }

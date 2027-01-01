@@ -3,13 +3,14 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging/logtest"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
@@ -18,8 +19,6 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestTelemetryPrivacyPropagationAndRecovery(t *testing.T) {
@@ -39,8 +38,8 @@ func TestTelemetryPrivacyPropagationAndRecovery(t *testing.T) {
 		otel.SetMeterProvider(oldMP)
 		otel.SetTextMapPropagator(oldProp)
 	})
-	core, logs := observer.New(zap.DebugLevel)
-	s := &Server{logger: logging.FromZap(zap.New(core))}
+	logger, logs := logtest.New(t, slog.LevelDebug)
+	s := &Server{logger: logger}
 	r := gin.New()
 	r.Use(s.requestID(), s.telemetry(), s.accessLog(), s.recovery())
 	r.GET("/auth/google/callback", func(c *gin.Context) { c.Status(400) })
@@ -130,18 +129,24 @@ func TestTelemetryPrivacyPropagationAndRecovery(t *testing.T) {
 			t.Errorf("status %d count=%d", status, statuses[status])
 		}
 	}
-	access := logs.FilterMessage("http request").All()
+	entries := logs.TakeAll()
+	var access []map[string]any
+	for _, entry := range entries {
+		if entry["msg"] == "http request" {
+			access = append(access, entry)
+		}
+	}
 	if len(access) != 6 {
 		t.Fatalf("access logs=%d", len(access))
 	}
-	if access[3].ContextMap()["status"] != int64(500) || access[3].ContextMap()["trace_id"] == nil || access[3].ContextMap()["request_id"] != "req_test" {
-		t.Errorf("panic access log: %+v", access[3].ContextMap())
+	if access[3]["status"] != float64(500) || access[3]["trace_id"] == nil || access[3]["request_id"] != "req_test" {
+		t.Errorf("panic access log: %+v", access[3])
 	}
 	encoded, err := json.Marshal(struct {
 		Spans   any
 		Metrics any
 		Logs    any
-	}{spans, data, logs.All()})
+	}{spans, data, entries})
 	if err != nil {
 		t.Fatal(err)
 	}

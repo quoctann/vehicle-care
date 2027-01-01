@@ -26,7 +26,7 @@ func (s *Server) bind(c *gin.Context, destination any) bool {
 func (s *Server) writeError(c *gin.Context, err error) {
 	appErr, ok := app.AsError(err)
 	if !ok {
-		s.logger.TraceError(c.Request.Context(), "request failed")
+		s.logger.ErrorContext(c.Request.Context(), "request failed")
 		s.writeAPIError(c, http.StatusInternalServerError, app.ErrInternalError, "Internal server error.", true)
 		return
 	}
@@ -54,7 +54,7 @@ func (s *Server) writeError(c *gin.Context, err error) {
 		status = http.StatusInternalServerError
 
 	default:
-		s.logger.TraceError(c.Request.Context(), "request failed with unknown error code")
+		s.logger.ErrorContext(c.Request.Context(), "request failed with unknown error code")
 		status = http.StatusInternalServerError
 		code = app.ErrInternalError
 		message = "Internal server error."

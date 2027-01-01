@@ -4,17 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 )
 
-func fileLogger(t *testing.T, options Options) (*Logger, func() []map[string]any) {
+func fileLogger(t *testing.T, options Options) (*slog.Logger, func() []map[string]any) {
 	t.Helper()
 	options.File = filepath.Join(t.TempDir(), "api.json")
 	logger, err := New(options)
@@ -22,7 +22,6 @@ func fileLogger(t *testing.T, options Options) (*Logger, func() []map[string]any
 		t.Fatal(err)
 	}
 	return logger, func() []map[string]any {
-		_ = logger.Sync()
 		raw, err := os.ReadFile(options.File)
 		if err != nil {
 			t.Fatal(err)
@@ -43,10 +42,10 @@ func TestTraceRecordsMatchCollectorContract(t *testing.T) {
 	logger, read := fileLogger(t, Options{Environment: "production"})
 	ctx := trace.ContextWithSpanContext(WithRequestID(context.Background(), "req_safe"),
 		trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}}))
-	logger.TraceDebug(ctx, "hidden")
-	logger.TraceInfo(ctx, "info", zap.String("code", "x"))
-	logger.TraceWarn(ctx, "warn")
-	logger.TraceError(ctx, "error")
+	logger.DebugContext(ctx, "hidden")
+	logger.InfoContext(ctx, "info", slog.String("code", "x"), slog.Duration("latency", 1500*time.Millisecond))
+	logger.WarnContext(ctx, "warn")
+	logger.ErrorContext(ctx, "error")
 	records := read()
 	if len(records) != 3 {
 		t.Fatalf("records=%v", records)
@@ -63,22 +62,22 @@ func TestTraceRecordsMatchCollectorContract(t *testing.T) {
 			t.Fatalf("caller must be the logging code, got %q", caller)
 		}
 	}
-	if records[0]["code"] != "x" {
-		t.Fatal("caller fields lost")
+	if records[0]["code"] != "x" || records[0]["latency"] != 1.5 {
+		t.Fatalf("caller fields lost or latency not in seconds: %v", records[0])
 	}
 }
 
 func TestLevels(t *testing.T) {
 	for _, test := range []struct {
 		level, environment string
-		want               zapcore.Level
+		want               slog.Level
 	}{
-		{"", "production", zapcore.InfoLevel},
-		{"", "development", zapcore.DebugLevel},
-		{"debug", "production", zapcore.DebugLevel},
-		{"info", "development", zapcore.InfoLevel},
-		{"warn", "", zapcore.WarnLevel},
-		{"error", "", zapcore.ErrorLevel},
+		{"", "production", slog.LevelInfo},
+		{"", "development", slog.LevelDebug},
+		{"debug", "production", slog.LevelDebug},
+		{"info", "development", slog.LevelInfo},
+		{"warn", "", slog.LevelWarn},
+		{"error", "", slog.LevelError},
 	} {
 		if got, err := ParseLevel(test.level, test.environment); err != nil || got != test.want {
 			t.Errorf("ParseLevel(%q, %q) = %v, %v", test.level, test.environment, got, err)
@@ -110,10 +109,7 @@ func TestRepeatedFailuresAreNotSampled(t *testing.T) {
 
 func TestRedirectStdLog(t *testing.T) {
 	logger, read := fileLogger(t, Options{Environment: "production"})
-	restore, err := logger.RedirectStdLog()
-	if err != nil {
-		t.Fatal(err)
-	}
+	restore := RedirectStdLog(logger)
 	log.Print("telemetry export failed")
 	restore()
 	if records := read(); len(records) != 1 || records[0]["level"] != "warn" || records[0]["msg"] != "telemetry export failed" {

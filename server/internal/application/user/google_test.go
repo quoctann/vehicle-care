@@ -11,8 +11,9 @@ import (
 )
 
 type googleFake struct {
-	IPorts
-	IGooglePorts
+	testPorts
+	IGoogleIdentityStore
+	IGoogleStateStore
 	states           map[string]GoogleState
 	account          domain.Account
 	linked           bool
@@ -197,7 +198,7 @@ func googleFixture(t *testing.T) (*GoogleService, *googleFake) {
 	t.Helper()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.MinCost)
 	f := &googleFake{states: map[string]GoogleState{}, account: domain.Account{ID: "account", PasswordHash: hash, AuthVersion: 1}, sessionOK: true}
-	return NewGoogleService(NewService(f, time.Hour), f, providerFake{}), f
+	return NewGoogleService(newTestService(f), f, f, providerFake{}), f
 }
 
 func TestGoogleLoginSingleUseAndRotation(t *testing.T) {

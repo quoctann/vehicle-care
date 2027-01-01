@@ -3,7 +3,7 @@
 //   sqlc v1.31.1
 // source: google_identities.sql
 
-package sqlcgen
+package accountdb
 
 import (
 	"context"

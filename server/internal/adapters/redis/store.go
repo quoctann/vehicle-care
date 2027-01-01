@@ -9,8 +9,8 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/application/user"
 )
 
-// Store is the Redis-backed implementation of user.SessionStore and
-// user.TokenStore.
+// Store is the Redis-backed implementation of the session, token and Google
+// state ports, and of the rate limiters.
 type Store struct {
 	client *goredis.Client
 }
@@ -30,6 +30,8 @@ func (s *Store) Ping(ctx context.Context) error {
 }
 
 var (
-	_ user.ISessionStore = (*Store)(nil)
-	_ user.ITokenStore   = (*Store)(nil)
+	_ user.ISessionStore     = (*Store)(nil)
+	_ user.ITokenStore       = (*Store)(nil)
+	_ user.IGoogleStateStore = (*Store)(nil)
+	_ user.IMailLimiter      = (*Store)(nil)
 )

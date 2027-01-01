@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -11,9 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	app "github.com/quoctann/vehicle-care/server/internal/application"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
+	"github.com/quoctann/vehicle-care/server/internal/platform/logging/logtest"
 )
 
 func TestErrorLogsRedactDependencyAndUnknownCode(t *testing.T) {
@@ -22,8 +21,8 @@ func TestErrorLogsRedactDependencyAndUnknownCode(t *testing.T) {
 		errors.New(secret), fmt.Errorf("dependency: %w", errors.New(secret)),
 		&app.Error{Code: secret, Message: secret},
 	} {
-		core, logs := observer.New(zap.ErrorLevel)
-		s := &Server{logger: logging.FromZap(zap.New(core))}
+		logger, logs := logtest.New(t, slog.LevelError)
+		s := &Server{logger: logger}
 		response := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(response)
 		c.Request = httptest.NewRequest("GET", "/", nil)
@@ -33,19 +32,19 @@ func TestErrorLogsRedactDependencyAndUnknownCode(t *testing.T) {
 		if response.Code != 500 || strings.Contains(response.Body.String(), secret) {
 			t.Fatalf("unsafe error response: %s", response.Body.String())
 		}
-		if logs.Len() != 1 {
-			t.Fatalf("logs=%d", logs.Len())
+		entries := logs.TakeAll()
+		if len(entries) != 1 {
+			t.Fatalf("logs=%v", entries)
 		}
-		entry := logs.All()[0]
-		if strings.Contains(fmt.Sprint(entry.ContextMap()), secret) || entry.ContextMap()["request_id"] != "req_safe" {
+		if strings.Contains(fmt.Sprint(entries[0]), secret) || entries[0]["request_id"] != "req_safe" {
 			t.Fatal("unsafe error log or missing correlation")
 		}
 	}
 }
 
 func TestAccessLogLevels(t *testing.T) {
-	core, logs := observer.New(zap.DebugLevel)
-	s := &Server{logger: logging.FromZap(zap.New(core))}
+	logger, logs := logtest.New(t, slog.LevelDebug)
+	s := &Server{logger: logger}
 	router := gin.New()
 	router.Use(s.accessLog())
 	router.GET("/status/:code", func(c *gin.Context) {
@@ -54,16 +53,16 @@ func TestAccessLogLevels(t *testing.T) {
 	})
 	router.GET("/health/live", func(c *gin.Context) { c.Status(200) })
 	router.GET("/health/ready", func(c *gin.Context) { c.Status(503) })
-	for path, want := range map[string]zapcore.Level{
-		"/status/200":   zap.InfoLevel,
-		"/status/404":   zap.InfoLevel,
-		"/status/500":   zap.ErrorLevel,
-		"/health/live":  zap.DebugLevel,
-		"/health/ready": zap.ErrorLevel,
+	for path, want := range map[string]string{
+		"/status/200":   "info",
+		"/status/404":   "info",
+		"/status/500":   "error",
+		"/health/live":  "debug",
+		"/health/ready": "error",
 	} {
 		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
 		entries := logs.TakeAll()
-		if len(entries) != 1 || entries[0].Level != want {
+		if len(entries) != 1 || entries[0]["level"] != want {
 			t.Errorf("%s: %v, want %v", path, entries, want)
 		}
 	}

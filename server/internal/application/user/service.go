@@ -21,17 +21,19 @@ const (
 
 type Service struct {
 	mail       *mailDelivery
-	ports      IPorts
+	accounts   IAccountStore
+	sessions   ISessionStore
+	tokens     ITokenStore
 	sessionTTL time.Duration
 	now        func() time.Time
 }
 
-func NewService(ports IPorts, sessionTTL time.Duration) *Service {
-	return &Service{ports: ports, sessionTTL: sessionTTL, now: time.Now}
+func NewService(accounts IAccountStore, sessions ISessionStore, tokens ITokenStore, sessionTTL time.Duration) *Service {
+	return &Service{accounts: accounts, sessions: sessions, tokens: tokens, sessionTTL: sessionTTL, now: time.Now}
 }
 
 func (s *Service) Login(ctx context.Context, email, password string) (domain.Account, string, string, error) {
-	account, err := s.ports.AccountByEmail(ctx, strings.TrimSpace(email))
+	account, err := s.accounts.AccountByEmail(ctx, strings.TrimSpace(email))
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
 			return domain.Account{}, "", "", &app.Error{Code: app.ErrAuthInvalid, Message: "Invalid email or password."}
@@ -49,14 +51,14 @@ func (s *Service) Login(ctx context.Context, email, password string) (domain.Acc
 }
 
 func (s *Service) VerifyEmail(ctx context.Context, token string) error {
-	accountID, ok, err := s.ports.ConsumeToken(ctx, "verification", token, s.now())
+	accountID, ok, err := s.tokens.ConsumeToken(ctx, "verification", token, s.now())
 	if err != nil {
 		return &app.Error{Code: app.ErrInternalError, Message: "Token store is unavailable."}
 	}
 	if !ok {
 		return validation("Verification token is invalid or expired.")
 	}
-	return s.ports.SetEmailVerified(ctx, accountID)
+	return s.accounts.SetEmailVerified(ctx, accountID)
 }
 
 // Signup creates an account, verification token, and immediate login session.
@@ -66,7 +68,7 @@ func (s *Service) Signup(ctx context.Context, email, password string, name *stri
 		return domain.Account{}, "", "", "", validation("Invalid email or password")
 	}
 
-	existing, err := s.ports.AccountByEmail(ctx, email)
+	existing, err := s.accounts.AccountByEmail(ctx, email)
 	if err == nil && existing != nil {
 		return domain.Account{}, "", "", "", &app.Error{Code: app.ErrConflict, Message: "Email is already registered."}
 	}
@@ -87,7 +89,7 @@ func (s *Service) Signup(ctx context.Context, email, password string, name *stri
 		PasswordHash: passwordHash,
 		AuthVersion:  1,
 	}
-	if err := s.ports.CreateAccount(ctx, account); err != nil {
+	if err := s.accounts.CreateAccount(ctx, account); err != nil {
 		if errors.Is(err, ErrAccountExists) {
 			return domain.Account{}, "", "", "", &app.Error{Code: app.ErrConflict, Message: "Email is already registered."}
 		}
@@ -95,7 +97,7 @@ func (s *Service) Signup(ctx context.Context, email, password string, name *stri
 	}
 
 	verificationToken := uuid.NewString()
-	if err := s.ports.CreateToken(ctx, "verification", verificationToken, account.ID, s.now().Add(verificationTokenTTL)); err != nil {
+	if err := s.tokens.CreateToken(ctx, "verification", verificationToken, account.ID, s.now().Add(verificationTokenTTL)); err != nil {
 		return domain.Account{}, "", "", "", err
 	}
 	sessionID, csrfToken, err := s.createSession(ctx, account)
@@ -114,7 +116,7 @@ func (s *Service) CreateVerificationToken(ctx context.Context, email string) (st
 		return "", false, nil
 	}
 
-	account, err := s.ports.AccountByEmail(ctx, email)
+	account, err := s.accounts.AccountByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
 			s.mailSkipped(ctx, TokenKindVerification, MailSkipAccountNotFound)
@@ -134,7 +136,7 @@ func (s *Service) CreateVerificationToken(ctx context.Context, email string) (st
 	}
 
 	token := uuid.NewString()
-	if err := s.ports.CreateToken(ctx, TokenKindVerification, token, account.ID, s.now().Add(verificationTokenTTL)); err != nil {
+	if err := s.tokens.CreateToken(ctx, TokenKindVerification, token, account.ID, s.now().Add(verificationTokenTTL)); err != nil {
 		s.mailSkipped(ctx, TokenKindVerification, MailSkipStoreUnavailable)
 		return "", false, err
 	}
@@ -149,7 +151,7 @@ func (s *Service) CreateResetToken(ctx context.Context, email string) (string, b
 		return "", false, nil
 	}
 
-	account, err := s.ports.AccountByEmail(ctx, email)
+	account, err := s.accounts.AccountByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
 			s.mailSkipped(ctx, TokenKindReset, MailSkipAccountNotFound)
@@ -169,7 +171,7 @@ func (s *Service) CreateResetToken(ctx context.Context, email string) (string, b
 		return "", false, nil
 	}
 	token := uuid.NewString()
-	if err := s.ports.CreateToken(ctx, TokenKindReset, token, resetSubject(*account), s.now().Add(resetTokenTTL)); err != nil {
+	if err := s.tokens.CreateToken(ctx, TokenKindReset, token, resetSubject(*account), s.now().Add(resetTokenTTL)); err != nil {
 		s.mailSkipped(ctx, TokenKindReset, MailSkipStoreUnavailable)
 		return "", false, err
 	}
@@ -190,7 +192,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 		return err
 	}
 
-	subject, ok, err := s.ports.ConsumeToken(ctx, TokenKindReset, token, s.now())
+	subject, ok, err := s.tokens.ConsumeToken(ctx, TokenKindReset, token, s.now())
 	if err != nil {
 		return &app.Error{Code: app.ErrInternalError, Message: "Token store is unavailable."}
 	}
@@ -202,7 +204,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 	if !ok {
 		return validation("Password reset token is invalid or expired.")
 	}
-	account, err := s.ports.AccountByID(ctx, accountID)
+	account, err := s.accounts.AccountByID(ctx, accountID)
 	if err != nil {
 		return &app.Error{Code: app.ErrInternalError, Message: "Account store is unavailable."}
 	}
@@ -210,7 +212,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 		return validation("Password reset token is invalid or expired.")
 	}
 
-	if err := s.ports.SetPassword(ctx, accountID, passwordHash, version); err != nil {
+	if err := s.accounts.SetPassword(ctx, accountID, passwordHash, version); err != nil {
 		if errors.Is(err, ErrAuthVersionChanged) {
 			return validation("Password reset token is invalid or expired.")
 		}
@@ -225,14 +227,14 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 
 // ResolveSession returns the session and account represented by an opaque ID.
 func (s *Service) ResolveSession(ctx context.Context, sessionID string) (domain.Session, domain.Account, error) {
-	session, found, err := s.ports.GetAndRefreshSession(ctx, sessionID, s.now(), s.now().Add(s.sessionTTL))
+	session, found, err := s.sessions.GetAndRefreshSession(ctx, sessionID, s.now(), s.now().Add(s.sessionTTL))
 	if err != nil {
 		return domain.Session{}, domain.Account{}, &app.Error{Code: app.ErrInternalError, Message: "Session store is unavailable."}
 	}
 	if !found || session == nil {
 		return domain.Session{}, domain.Account{}, &app.Error{Code: app.ErrSessionExpired, Message: "Session expired or missing."}
 	}
-	account, err := s.ports.AccountByID(ctx, session.AccountID)
+	account, err := s.accounts.AccountByID(ctx, session.AccountID)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
 			return domain.Session{}, domain.Account{}, &app.Error{Code: app.ErrSessionExpired, Message: "Session expired or missing."}
@@ -248,22 +250,14 @@ func (s *Service) ResolveSession(ctx context.Context, sessionID string) (domain.
 
 // Logout deletes the current session.
 func (s *Service) Logout(ctx context.Context, sessionID string) error {
-	return s.ports.DeleteSession(ctx, sessionID)
-}
-
-// RegisterDevice associates a validated device with the current account.
-func (s *Service) RegisterDevice(ctx context.Context, accountID, deviceID string) (time.Time, error) {
-	if _, err := uuid.Parse(deviceID); err != nil {
-		return time.Time{}, validation("device_id must be a UUID.")
-	}
-	return s.ports.RegisterDevice(ctx, accountID, deviceID)
+	return s.sessions.DeleteSession(ctx, sessionID)
 }
 
 func (s *Service) createSession(ctx context.Context, account domain.Account) (string, string, error) {
 	sessionID := uuid.NewString()
 	csrfToken := uuid.NewString()
 
-	err := s.ports.CreateSession(ctx, sessionID, domain.Session{
+	err := s.sessions.CreateSession(ctx, sessionID, domain.Session{
 		AccountID:   account.ID,
 		AuthVersion: account.AuthVersion,
 		CSRFToken:   csrfToken,

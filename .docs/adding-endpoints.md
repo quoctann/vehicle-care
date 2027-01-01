@@ -8,7 +8,7 @@ a stale deployment, a service worker that swallowed backend navigations, and a
 CDN serving an outdated worker script. Read together with:
 
 - `.docs/decision.md` — authoritative architecture, Google OAuth config (§8)
-- `.docs/flow.md` — the Google OAuth transaction flow end to end
+- `.docs/google-oauth.md` — the Google OAuth transaction flow end to end
 - `client/nginx.conf` — the actual proxy configuration
 - `client/vite.config.ts` — the denylist and its build-time guard
 
@@ -48,11 +48,14 @@ The Workbox `NavigationRoute` created by `navigateFallback` intercepts only
 
 ### A. Endpoint under an existing prefix (e.g. `/auth/magic-link`)
 
-1. Register the route in `server/internal/adapters/httpapi/server.go` (`routes()`).
-2. Wire contracts: `client/src/api/contract.types.ts` (snake_case on the wire),
-   compile-time checks in `api/contract.typecheck.ts`, `data/mappers.ts` for
-   local-first entities — see the repo `AGENTS.md` invariants.
-3. No nginx/denylist changes needed.
+1. Describe the operation in `api/openapi.yaml` (snake_case on the wire) and run
+   `make generate-api`. Name its types in `client/src/api/contract.types.ts`.
+2. Register the route in `server/internal/adapters/httpapi/server.go` (`routes()`)
+   and add at least one successful case and its main errors to
+   `TestHandlersMatchOpenAPI`. That test fails while route and spec disagree.
+3. For local-first entities also update `data/mappers.ts` and
+   `api/contract.typecheck.ts` — see the repo `AGENTS.md` invariants.
+4. No nginx/denylist changes needed.
 
 ### B. New top-level backend prefix (e.g. `/billing/`)
 
@@ -79,7 +82,7 @@ The Workbox `NavigationRoute` created by `navigateFallback` intercepts only
    with a browser redirect chain.
 3. Validate provider authorization URLs before navigating
    (see `trustedGoogleAuthorizationUrl` in `client/src/lib/googleAuth.ts`).
-4. Follow `.docs/flow.md` for the transaction/state/cookie pattern, and
+4. Follow `.docs/google-oauth.md` for the transaction/state/cookie pattern, and
    `.docs/decision.md` §8 for provider env/credentials injected at the infra
    layer (never baked into images or `VITE_*`).
 
@@ -112,7 +115,7 @@ source lives in a `const navigateFallbackDenylist` at the top of
 | `client/tests/nginx-routing/smoke.py` (real nginx in Docker) | proxy routing, header forwarding, `sw.js` no-cache, OAuth query kept out of logs | service worker behavior |
 | `client/e2e/*.spec.ts` (Playwright, **service workers blocked**) | UI flows against mocked API | anything worker-related — passing e2e is *not* evidence the worker is fine |
 | `client/e2e-pwa/*.spec.ts` (real worker, real A/B builds) | worker navigation passthrough (`backend-navigation.spec.ts`), update consent flow (`update.spec.ts`) | real backend/OAuth |
-| Backend Go tests | handler/service logic | routing/nginx/worker |
+| Backend Go tests | handler/service logic, drift from `api/openapi.yaml` | nginx/worker |
 
 When touching routing or the worker, run the first and third locally:
 `python3 client/tests/nginx-routing/smoke.py` and, from `client/`,
@@ -150,7 +153,7 @@ When touching routing or the worker, run the first and third locally:
      worker/CDN (continue at step 4).
    - `302 → .../sign-in?google_error=<code>` — backend answered; the code is
      the reason (`unavailable` = feature flag/env or Redis limiter, `failed` =
-     transaction cookie, `expired` = replayed state; see `.docs/flow.md`).
+     transaction cookie, `expired` = replayed state; see `.docs/google-oauth.md`).
    - `200` HTML or a body like `{"error":...}` from an old build — the deploy
      is stale; fix the pipeline first (§6).
 3. Reproduce in an **incognito window** (no service worker). Works there but

@@ -23,7 +23,7 @@ func (s *Service) UpdateTimezone(ctx context.Context, accountID, timezone string
 	if !valid {
 		return nil, validation("timezone must be a supported fixed UTC offset.")
 	}
-	account, err := s.ports.UpdateAccountTimezone(ctx, accountID, formatOffset(minutes))
+	account, err := s.accounts.UpdateAccountTimezone(ctx, accountID, formatOffset(minutes))
 	if errors.Is(err, ErrAccountNotFound) {
 		return nil, &app.Error{Code: app.ErrSessionExpired, Message: "Session expired or missing."}
 	}

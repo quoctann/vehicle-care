@@ -14,13 +14,14 @@ import (
 )
 
 type GoogleService struct {
-	user     *Service
-	ports    IGooglePorts
-	provider IGoogleProvider
+	user       *Service
+	identities IGoogleIdentityStore
+	states     IGoogleStateStore
+	provider   IGoogleProvider
 }
 
-func NewGoogleService(u *Service, p IGooglePorts, provider IGoogleProvider) *GoogleService {
-	return &GoogleService{user: u, ports: p, provider: provider}
+func NewGoogleService(u *Service, identities IGoogleIdentityStore, states IGoogleStateStore, provider IGoogleProvider) *GoogleService {
+	return &GoogleService{user: u, identities: identities, states: states, provider: provider}
 }
 
 type GoogleResult struct {
@@ -81,7 +82,7 @@ func (s *GoogleService) Begin(ctx context.Context, browser, purpose, sid, expect
 	}
 
 	if purpose == "link" {
-		session, ok, err := s.user.ports.Session(ctx, sid, time.Now())
+		session, ok, err := s.user.sessions.Session(ctx, sid, time.Now())
 		if err != nil {
 			return "", googleError("unavailable")
 		}
@@ -89,7 +90,7 @@ func (s *GoogleService) Begin(ctx context.Context, browser, purpose, sid, expect
 			return "", &app.Error{Code: app.ErrConflict, Message: "Account changed. Sign in again."}
 		}
 
-		acc, err := s.user.ports.AccountByID(ctx, session.AccountID)
+		acc, err := s.user.accounts.AccountByID(ctx, session.AccountID)
 		if err != nil {
 			return "", googleError("unavailable")
 		}
@@ -99,7 +100,7 @@ func (s *GoogleService) Begin(ctx context.Context, browser, purpose, sid, expect
 			return "", &app.Error{Code: app.ErrAuthInvalid, Message: "Invalid credentials."}
 		}
 
-		linked, err := s.ports.GoogleLinked(ctx, acc.ID)
+		linked, err := s.identities.GoogleLinked(ctx, acc.ID)
 		if err != nil {
 			return "", googleError("unavailable")
 		}
@@ -115,7 +116,7 @@ func (s *GoogleService) Begin(ctx context.Context, browser, purpose, sid, expect
 	// Purpose is only a redirect hint when the Redis record has expired.
 	// Authentication always uses the bound, single-use stored transaction.
 	state := purpose + "." + randomOAuth()
-	if err := s.ports.SaveGoogleState(ctx, state, gs, GoogleStateTTL); err != nil {
+	if err := s.states.SaveGoogleState(ctx, state, gs, GoogleStateTTL); err != nil {
 		return "", googleError("unavailable")
 	}
 
@@ -139,7 +140,7 @@ func (s *GoogleService) Complete(ctx context.Context, key, browser, code string,
 		return rs, googleError("expired")
 	}
 
-	gs, ok, err := s.ports.TakeGoogleState(ctx, key)
+	gs, ok, err := s.states.TakeGoogleState(ctx, key)
 	if err != nil {
 		return rs, googleError("unavailable")
 	}
@@ -176,7 +177,7 @@ func (s *GoogleService) Complete(ctx context.Context, key, browser, code string,
 		if err := s.checkLinkSession(ctx, gs, sid); err != nil {
 			return rs, err
 		}
-		err := s.ports.LinkGoogle(ctx, gs.AccountID, claims.Subject, gs.AuthVersion)
+		err := s.identities.LinkGoogle(ctx, gs.AccountID, claims.Subject, gs.AuthVersion)
 		if errors.Is(err, ErrAuthVersionChanged) {
 			return rs, googleError("expired")
 		}
@@ -192,7 +193,7 @@ func (s *GoogleService) Complete(ctx context.Context, key, browser, code string,
 // unavailable. PostgreSQL account creation and Redis session writes are not atomic.
 func (s *GoogleService) completeGoogleLogin(ctx context.Context, claims GoogleClaims, sid string) (GoogleResult, error) {
 	rs := GoogleResult{Purpose: "login"}
-	acc, err := s.ports.GoogleAccount(ctx, claims.Subject, claims.Email, claims.Name, claims.EmailTrusted)
+	acc, err := s.identities.GoogleAccount(ctx, claims.Subject, claims.Email, claims.Name, claims.EmailTrusted)
 	if err != nil {
 		return rs, err
 	}
@@ -203,8 +204,8 @@ func (s *GoogleService) completeGoogleLogin(ctx context.Context, claims GoogleCl
 	}
 
 	if sid != "" {
-		if err := s.user.ports.DeleteSession(ctx, sid); err != nil {
-			_ = s.user.ports.DeleteSession(ctx, rs.SessionID)
+		if err := s.user.sessions.DeleteSession(ctx, sid); err != nil {
+			_ = s.user.sessions.DeleteSession(ctx, rs.SessionID)
 			return GoogleResult{Purpose: rs.Purpose}, googleError("unavailable")
 		}
 	}
@@ -216,7 +217,7 @@ func (s *GoogleService) completeGoogleLogin(ctx context.Context, claims GoogleCl
 // still active for the same account and auth version. AuthVersion binds the
 // link to that credential generation, not merely to a still-valid account ID.
 func (s *GoogleService) checkLinkSession(ctx context.Context, st GoogleState, sid string) error {
-	session, ok, err := s.user.ports.Session(ctx, sid, time.Now())
+	session, ok, err := s.user.sessions.Session(ctx, sid, time.Now())
 	if err != nil {
 		return googleError("unavailable")
 	}
@@ -224,7 +225,7 @@ func (s *GoogleService) checkLinkSession(ctx context.Context, st GoogleState, si
 		return googleError("expired")
 	}
 
-	acc, err := s.user.ports.AccountByID(ctx, session.AccountID)
+	acc, err := s.user.accounts.AccountByID(ctx, session.AccountID)
 	if err != nil {
 		return googleError("unavailable")
 	}
@@ -238,10 +239,10 @@ func (s *GoogleService) checkLinkSession(ctx context.Context, st GoogleState, si
 // Status reports identity linkage and whether password reauthentication is
 // possible. The HTTP layer separately adds whether Google OAuth is enabled.
 func (s *GoogleService) Status(ctx context.Context, accountID string) (bool, bool, error) {
-	a, err := s.user.ports.AccountByID(ctx, accountID)
+	a, err := s.user.accounts.AccountByID(ctx, accountID)
 	if err != nil || a == nil {
 		return false, false, googleError("unavailable")
 	}
-	linked, err := s.ports.GoogleLinked(ctx, accountID)
+	linked, err := s.identities.GoogleLinked(ctx, accountID)
 	return linked, len(a.PasswordHash) > 0, err
 }

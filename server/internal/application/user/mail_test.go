@@ -12,7 +12,7 @@ import (
 )
 
 type mailDependencies struct {
-	IPorts
+	testPorts
 	account  *domain.Account
 	err      error
 	tokens   int
@@ -56,7 +56,7 @@ func TestMailDelivery(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			deps := &mailDependencies{account: &domain.Account{ID: "id", Email: "person@example.com", PasswordHash: []byte("hash")}}
 			mailer := &recordingMailer{err: errors.New("SMTP unavailable")}
-			svc := NewService(deps, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.example.com", time.Second)
+			svc := newTestService(deps).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.example.com", time.Second)
 			var err error
 			if kind == TokenKindReset {
 				_, _, err = svc.CreateResetToken(context.Background(), "person@example.com")
@@ -95,7 +95,7 @@ func TestMailTemplateEscapesHTML(t *testing.T) {
 		t.Fatal("template text must be HTML escaped")
 	}
 	mailer := &recordingMailer{}
-	svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
+	svc := newTestService(&mailDependencies{}).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
 	svc.sendTokenMail(context.Background(), "person@example.com", TokenKindVerification, `"><script>alert(1)</script>`)
 	if len(mailer.messages) != 1 || strings.Contains(mailer.messages[0].HTML, "<script>") || !strings.Contains(mailer.messages[0].HTML, "%3Cscript%3E") {
 		t.Fatal("HTML template must safely encode untrusted data")
@@ -106,7 +106,7 @@ func TestMailTokenStoreFailures(t *testing.T) {
 	for _, reset := range []bool{false, true} {
 		for _, storeError := range []error{ErrAccountNotFound, errors.New("store unavailable")} {
 			deps := &mailDependencies{err: storeError}
-			svc := NewService(deps, time.Hour)
+			svc := newTestService(deps)
 			var err error
 			if reset {
 				_, _, err = svc.CreateResetToken(context.Background(), "person@example.com")
@@ -119,7 +119,7 @@ func TestMailTokenStoreFailures(t *testing.T) {
 		}
 		deps := &mailDependencies{account: &domain.Account{Email: "person@example.com", PasswordHash: []byte("hash")}, tokenErr: errors.New("token store down")}
 		mailer := &recordingMailer{}
-		svc := NewService(deps, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
+		svc := newTestService(deps).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
 		var err error
 		if reset {
 			_, _, err = svc.CreateResetToken(context.Background(), "person@example.com")
@@ -135,7 +135,7 @@ func TestMailTokenStoreFailures(t *testing.T) {
 func TestSignupKeepsImmediateSessionWhenMailFails(t *testing.T) {
 	deps := &mailDependencies{}
 	mailer := &recordingMailer{err: errors.New("SMTP unavailable")}
-	svc := NewService(deps, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
+	svc := newTestService(deps).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
 	account, sid, csrf, token, err := svc.Signup(context.Background(), "Person@example.com", "password123", nil)
 	if err != nil || sid == "" || csrf == "" || token == "" || account.EmailVerified || len(mailer.messages) != 1 {
 		t.Fatalf("signup must retain unverified access: %v", err)
@@ -144,7 +144,7 @@ func TestSignupKeepsImmediateSessionWhenMailFails(t *testing.T) {
 
 func TestMailDeliveryConfigurationAndOptionalConsumer(t *testing.T) {
 	deps := &mailDependencies{account: &domain.Account{Email: "person@example.com", PasswordHash: []byte("hash")}}
-	plain := NewService(deps, time.Hour)
+	plain := newTestService(deps)
 	if _, ok, err := plain.CreateResetToken(context.Background(), "person@example.com"); !ok || err != nil {
 		t.Fatalf("non-delivery consumer changed: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestMailDeliverySuppression(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			deps := &mailDependencies{account: test.account}
 			mailer := &recordingMailer{}
-			svc := NewService(deps, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: test.allowed, err: test.limiterErr}, "https://app.example.com", time.Second)
+			svc := newTestService(deps).WithMailDelivery(mailer, mailLimiter{allowed: test.allowed, err: test.limiterErr}, "https://app.example.com", time.Second)
 			if test.reset {
 				_, _, _ = svc.CreateResetToken(context.Background(), "person@example.com")
 			} else {
@@ -194,7 +194,7 @@ func TestMailFallsBackToPlainTextWhenHTMLFails(t *testing.T) {
 	tokenHTMLTemplate = template.Must(template.New("broken").Parse("{{.Missing}}"))
 
 	mailer := &recordingMailer{}
-	svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
+	svc := newTestService(&mailDependencies{}).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Second)
 	svc.sendTokenMail(context.Background(), "person@example.com", TokenKindReset, "token")
 	if len(mailer.messages) != 1 || mailer.messages[0].HTML != "" || !strings.Contains(mailer.messages[0].Text, "/reset-password#token=token") {
 		t.Fatalf("link must still be delivered as text: %#v", mailer.messages)
@@ -237,7 +237,7 @@ func TestEveryUnsentMailIsReported(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			observer, mailer := &skipObserver{}, &recordingMailer{}
-			svc := NewService(&test.deps, time.Hour).WithMailDelivery(mailer, test.limiter, "https://app.test", time.Second).WithMailObserver(observer)
+			svc := newTestService(&test.deps).WithMailDelivery(mailer, test.limiter, "https://app.test", time.Second).WithMailObserver(observer)
 			if test.kind == TokenKindReset {
 				_, _, _ = svc.CreateResetToken(context.Background(), "person@example.com")
 			} else {
@@ -251,20 +251,20 @@ func TestEveryUnsentMailIsReported(t *testing.T) {
 
 	t.Run("signup throttled", func(t *testing.T) {
 		observer := &skipObserver{}
-		svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(&recordingMailer{}, mailLimiter{}, "https://app.test", time.Second).WithMailObserver(observer)
+		svc := newTestService(&mailDependencies{}).WithMailDelivery(&recordingMailer{}, mailLimiter{}, "https://app.test", time.Second).WithMailObserver(observer)
 		if _, _, _, _, err := svc.Signup(context.Background(), "person@example.com", "password123", nil); err != nil || len(observer.reasons) != 1 {
 			t.Fatalf("err=%v reasons=%v", err, observer.reasons)
 		}
 	})
 	t.Run("no sender", func(t *testing.T) {
 		observer := &skipObserver{}
-		svc := NewService(&mailDependencies{account: withPassword}, time.Hour).WithMailDelivery(nil, allowed, "https://app.test", time.Second).WithMailObserver(observer)
+		svc := newTestService(&mailDependencies{account: withPassword}).WithMailDelivery(nil, allowed, "https://app.test", time.Second).WithMailObserver(observer)
 		_, _, _ = svc.CreateResetToken(context.Background(), "person@example.com")
 		if len(observer.reasons) != 1 || observer.reasons[0] != MailSkipNotConfigured {
 			t.Fatalf("reasons=%v", observer.reasons)
 		}
 	})
-	if NewService(&mailDependencies{}, time.Hour).WithMailObserver(&skipObserver{}).mail != nil {
+	if newTestService(&mailDependencies{}).WithMailObserver(&skipObserver{}).mail != nil {
 		t.Fatal("an observer must not enable delivery")
 	}
 }
@@ -282,7 +282,7 @@ func (m *contextMailer) Send(ctx context.Context, _ MailMessage) error {
 
 func TestMailSurvivesVisitorLeaving(t *testing.T) {
 	mailer := &contextMailer{}
-	svc := NewService(&mailDependencies{}, time.Hour).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Minute)
+	svc := newTestService(&mailDependencies{}).WithMailDelivery(mailer, mailLimiter{allowed: true}, "https://app.test", time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	want, _ := ctx.Deadline()
 	cancel()

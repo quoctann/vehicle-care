@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	app "github.com/quoctann/vehicle-care/server/internal/application"
 	"github.com/quoctann/vehicle-care/server/internal/domain"
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
-	"go.uber.org/zap"
 )
 
 func (s *Server) requireSession() gin.HandlerFunc {
@@ -101,7 +101,7 @@ func (s *Server) recovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				s.logger.TraceError(c.Request.Context(), "request panic")
+				s.logger.ErrorContext(c.Request.Context(), "request panic")
 				s.writeAPIError(c, http.StatusInternalServerError, app.ErrInternalError, "Internal server error.", true)
 				c.Abort()
 			}
@@ -117,18 +117,18 @@ func (s *Server) accessLog() gin.HandlerFunc {
 		started := time.Now()
 		c.Next()
 		status, route := c.Writer.Status(), telemetryRoute(c)
-		write := s.logger.TraceInfo
+		level := slog.LevelInfo
 		switch {
 		case status >= http.StatusInternalServerError:
-			write = s.logger.TraceError
+			level = slog.LevelError
 		case route == "/health/live" || route == "/health/ready":
-			write = s.logger.TraceDebug
+			level = slog.LevelDebug
 		}
-		write(c.Request.Context(), "http request",
-			zap.String("method", boundedMethod(c.Request.Method)),
-			zap.String("route", route),
-			zap.Int("status", status),
-			zap.Duration("latency", time.Since(started)),
+		s.logger.LogAttrs(c.Request.Context(), level, "http request",
+			slog.String("method", boundedMethod(c.Request.Method)),
+			slog.String("route", route),
+			slog.Int("status", status),
+			slog.Duration("latency", time.Since(started)),
 		)
 	}
 }

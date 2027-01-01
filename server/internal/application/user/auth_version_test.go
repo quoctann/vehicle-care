@@ -11,7 +11,7 @@ import (
 )
 
 type authVersionFake struct {
-	IPorts
+	testPorts
 	account        domain.Account
 	session        domain.Session
 	subject        string
@@ -66,7 +66,7 @@ func (f *authVersionFake) GetAndRefreshSession(context.Context, string, time.Tim
 
 func TestAuthVersionResetSurvivesCleanupFailureAndRejectsStaleReset(t *testing.T) {
 	f := &authVersionFake{account: domain.Account{ID: "account", PasswordHash: []byte("existing"), AuthVersion: 4}, cleanupErr: errors.New("redis cleanup down")}
-	s := NewService(f, time.Hour)
+	s := newTestService(f)
 	if _, ok, err := s.CreateResetToken(context.Background(), "a@example.test"); err != nil || !ok {
 		t.Fatalf("issue: %v %v", ok, err)
 	}
@@ -95,7 +95,7 @@ func TestAuthVersionLoginDoesNotPromoteStaleCredentials(t *testing.T) {
 	}
 	f := &authVersionFake{account: domain.Account{ID: "account", PasswordHash: hash, AuthVersion: 7}}
 	f.beforeSession = func() { f.account.AuthVersion = 8 }
-	s := NewService(f, time.Hour)
+	s := newTestService(f)
 	if _, _, _, err := s.Login(context.Background(), "a@example.test", "oldpassword"); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestAuthVersionLoginDoesNotPromoteStaleCredentials(t *testing.T) {
 
 func TestAuthVersionResetPreservesFreshLoginAfterPasswordCommit(t *testing.T) {
 	f := &authVersionFake{account: domain.Account{ID: "account", PasswordHash: []byte("old"), AuthVersion: 1}, subject: "account:1"}
-	s := NewService(f, time.Hour)
+	s := newTestService(f)
 	f.afterPassword = func() {
 		if _, _, _, err := s.Login(context.Background(), "a@example.test", "newpassword"); err != nil {
 			t.Fatal(err)
@@ -125,7 +125,7 @@ func TestAuthVersionResetPreservesFreshLoginAfterPasswordCommit(t *testing.T) {
 
 func TestAuthVersionRejectsLegacySession(t *testing.T) {
 	f := &authVersionFake{account: domain.Account{ID: "account", AuthVersion: 1}, session: domain.Session{AccountID: "account"}}
-	if _, _, err := NewService(f, time.Hour).ResolveSession(context.Background(), "legacy"); err == nil {
+	if _, _, err := newTestService(f).ResolveSession(context.Background(), "legacy"); err == nil {
 		t.Fatal("legacy session accepted")
 	}
 }
@@ -133,7 +133,7 @@ func TestAuthVersionRejectsLegacySession(t *testing.T) {
 func TestAuthVersionResetDetectsConcurrentChangeAtWrite(t *testing.T) {
 	f := &authVersionFake{account: domain.Account{ID: "account", PasswordHash: []byte("old"), AuthVersion: 1}, subject: "account:1"}
 	f.beforePassword = func() { f.account.AuthVersion = 2; f.account.PasswordHash = []byte("concurrent-password") }
-	if err := NewService(f, time.Hour).ResetPassword(context.Background(), "token", "stale-password"); err == nil {
+	if err := newTestService(f).ResetPassword(context.Background(), "token", "stale-password"); err == nil {
 		t.Fatal("concurrent reset overwrote newer password")
 	}
 	if string(f.account.PasswordHash) != "concurrent-password" {

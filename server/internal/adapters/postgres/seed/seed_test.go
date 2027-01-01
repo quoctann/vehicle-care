@@ -10,7 +10,7 @@ import (
 
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/pgtest"
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/seed"
-	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen"
+	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/sqlcgen/syncdb"
 )
 
 func TestSeedAccountPartTypesInsertsManifestForAccount(t *testing.T) {
@@ -27,7 +27,7 @@ func TestSeedAccountPartTypesInsertsManifestForAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	queries := sqlcgen.New(tx)
+	queries := syncdb.New(tx)
 	if err := seed.SeedAccountPartTypes(ctx, queries, accountA, now); err != nil {
 		t.Fatalf("seed account a: %v", err)
 	}

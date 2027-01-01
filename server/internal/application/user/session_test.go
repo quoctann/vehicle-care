@@ -11,7 +11,7 @@ import (
 )
 
 type sessionDependencies struct {
-	IPorts
+	testPorts
 	session    *domain.Session
 	found      bool
 	sessionErr error
@@ -41,7 +41,7 @@ func TestResolveSessionPointerResults(t *testing.T) {
 		{name: "account store error", deps: sessionDependencies{found: true, session: &domain.Session{AccountID: "account"}, accountErr: errors.New("postgres down")}, wantCode: app.ErrInternalError},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, _, err := NewService(&test.deps, time.Hour).ResolveSession(context.Background(), "session")
+			_, _, err := newTestService(&test.deps).ResolveSession(context.Background(), "session")
 			var applicationErr *app.Error
 			if !errors.As(err, &applicationErr) || applicationErr.Code != test.wantCode {
 				t.Fatalf("expected %s, got %v", test.wantCode, err)
@@ -50,7 +50,7 @@ func TestResolveSessionPointerResults(t *testing.T) {
 	}
 
 	deps := &sessionDependencies{found: true, session: &domain.Session{AccountID: "account", CSRFToken: "token", AuthVersion: 1}, account: &domain.Account{ID: "account", AuthVersion: 1}}
-	session, account, err := NewService(deps, time.Hour).ResolveSession(context.Background(), "session")
+	session, account, err := newTestService(deps).ResolveSession(context.Background(), "session")
 	if err != nil || session.CSRFToken != "token" || account.ID != "account" {
 		t.Fatalf("expected resolved session and account, session=%#v account=%#v err=%v", session, account, err)
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 type timezoneDependencies struct {
-	IPorts
+	testPorts
 	accountID, timezone string
 	calls               int
 	err                 error
@@ -30,7 +30,7 @@ func TestUpdateTimezoneValidationAndPersistence(t *testing.T) {
 	for _, zone := range []string{"UTC+00:00", "UTC+07:00", "UTC+05:30", "UTC+05:45", "UTC-03:30", "UTC-12:00", "UTC+14:00", "UTC-09:30", "UTC+08:45", "UTC+12:45", "UTC+13:45"} {
 		t.Run(zone, func(t *testing.T) {
 			deps := &timezoneDependencies{}
-			account, err := NewService(deps, time.Hour).UpdateTimezone(context.Background(), "account", zone)
+			account, err := newTestService(deps).UpdateTimezone(context.Background(), "account", zone)
 			want := zone
 			if err != nil || account == nil || account.Timezone != want || deps.calls != 1 || deps.accountID != "account" || deps.timezone != want {
 				t.Fatalf("update = %#v, %v; deps = %#v", account, err, deps)
@@ -40,7 +40,7 @@ func TestUpdateTimezoneValidationAndPersistence(t *testing.T) {
 	for _, zone := range []string{"UTC-00:00", "UTC-12:01", "UTC+14:01", "UTC-13:00", "UTC+15:00", "UTC+07:60", "UTC+7:00", "UTC+07:0", "UTC+007:00", "UTC+07:000", "UTC+０７:00", "UTC−07:00", "UTC+07:00\n", " UTC+07:00", "UTC+07:00 ", "utc+07:00", "GMT+07:00", "GMTfoo", "UTC+07:00:00", "UTC++07:00", "UTC+aa:bb", "", "Local", "GMT", "EST", "+07:00", "Etc/UTC", "Etc/GMT-7", "Asia/Ho_Chi_Minh", "America/New_York", "UTC+05:17", "UTC+09:15"} {
 		t.Run("invalid_"+zone, func(t *testing.T) {
 			deps := &timezoneDependencies{}
-			_, err := NewService(deps, time.Hour).UpdateTimezone(context.Background(), "account", zone)
+			_, err := newTestService(deps).UpdateTimezone(context.Background(), "account", zone)
 			var appErr *app.Error
 			if !errors.As(err, &appErr) || appErr.Code != app.ErrValidationFailed || deps.calls != 0 {
 				t.Fatalf("expected validation without persistence, got %v, calls=%d", err, deps.calls)
@@ -57,7 +57,7 @@ func TestUpdateTimezoneFixedOffsetPresets(t *testing.T) {
 				t.Fatalf("preset %s must be valid", zone)
 			}
 			deps := &timezoneDependencies{}
-			account, err := NewService(deps, time.Hour).UpdateTimezone(context.Background(), "account", zone)
+			account, err := newTestService(deps).UpdateTimezone(context.Background(), "account", zone)
 			want := zone
 			if err != nil || account == nil || account.Timezone != want || deps.calls != 1 || deps.accountID != "account" || deps.timezone != want {
 				t.Fatalf("update = %#v, %v; deps = %#v", account, err, deps)
@@ -82,7 +82,7 @@ func TestUpdateTimezoneStoreErrors(t *testing.T) {
 		{ErrAccountNotFound, app.ErrSessionExpired},
 		{errors.New("private database details"), app.ErrInternalError},
 	} {
-		_, err := NewService(&timezoneDependencies{err: test.err}, time.Hour).UpdateTimezone(context.Background(), "account", "UTC+00:00")
+		_, err := newTestService(&timezoneDependencies{err: test.err}).UpdateTimezone(context.Background(), "account", "UTC+00:00")
 		var appErr *app.Error
 		if !errors.As(err, &appErr) || appErr.Code != test.code || appErr.Message == test.err.Error() {
 			t.Fatalf("expected sanitized %s, got %v", test.code, err)

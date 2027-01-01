@@ -12,6 +12,7 @@ on:
       - "server/**"
       - "client/**"
       - "testdata/**"
+      - "api/**"
       - ".github/workflows/ci-cd.yml"
   # Pull requests only run the checks; every publish/deploy job is gated below.
   pull_request:
@@ -20,6 +21,7 @@ on:
       - "server/**"
       - "client/**"
       - "testdata/**"
+      - "api/**"
       - ".github/workflows/ci-cd.yml"
   workflow_dispatch:
 
@@ -45,7 +47,9 @@ jobs:
         env:
           # Fail instead of silently skipping when PostgreSQL cannot start.
           REQUIRE_POSTGRES_TESTS: "1"
-        run: go test -race ./...
+        # -count=1: a restored build cache would otherwise hide changes to api/
+        # and testdata/, which live outside the server module.
+        run: go test -race -count=1 ./...
 
   backend-build-and-push:
     needs: backend-test
@@ -83,6 +87,9 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - working-directory: client
         run: npm ci
+      - name: Generated API types match api/openapi.yaml
+        working-directory: client
+        run: npm run generate:api && git diff --exit-code -- src/api/openapi.gen.ts
       - name: Lint
         working-directory: client
         run: npm run lint

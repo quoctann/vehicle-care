@@ -12,7 +12,7 @@ import (
 	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 )
 
-type resetCookieDependencies struct{ user.IPorts }
+type resetCookieDependencies struct{ testUserPorts }
 
 func (*resetCookieDependencies) ConsumeToken(context.Context, user.TokenKind, string, time.Time) (string, bool, error) {
 	return "account-A:1", true, nil
@@ -28,7 +28,7 @@ func (*resetCookieDependencies) AllowAuth(context.Context, string, int, time.Dur
 
 func TestAuthVersionPublicResetDoesNotOverwriteBrowserCookies(t *testing.T) {
 	d := &resetCookieDependencies{}
-	s := New(&Service{User: user.NewService(d, time.Hour), AuthLimiter: d}, config.Config{}, logging.NewNop())
+	s := New(&Service{User: newTestUserService(d), AuthLimiter: d}, config.Config{}, logging.NewNop())
 	r := googleRequest(s, http.MethodPost, "/auth/password/reset", `{"token":"for-account-A","new_password":"newpassword"}`, &http.Cookie{Name: "sid", Value: "account-B-session"}, &http.Cookie{Name: "csrf_token", Value: "account-B-csrf"})
 	if r.Code != http.StatusOK {
 		t.Fatalf("reset: %d %s", r.Code, r.Body)

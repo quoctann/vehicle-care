@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/quoctann/vehicle-care/server/internal/adapters/postgres/pgtest"
-	"github.com/quoctann/vehicle-care/server/internal/platform/logging"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -64,12 +63,12 @@ func TestQueryTracingNoop(t *testing.T) {
 
 func TestQueryTracingStoreIntegration(t *testing.T) {
 	dsn := pgtest.StartDSN(t)
-	// Construct the store before installing the provider to verify late setup.
-	store, err := New(context.Background(), dsn, logging.NewNop())
+	// Open the pool before installing the provider to verify late setup.
+	db, err := Open(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	previous := otel.GetTracerProvider()
@@ -77,7 +76,7 @@ func TestQueryTracingStoreIntegration(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
 	ctx, parent := provider.Tracer("test").Start(context.Background(), "parent")
 	var value string
-	if err := store.db.GetContext(ctx, &value, "SELECT $1::text", "private-value"); err != nil {
+	if err := db.pool.GetContext(ctx, &value, "SELECT $1::text", "private-value"); err != nil {
 		t.Fatal(err)
 	}
 	if value != "private-value" {

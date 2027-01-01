@@ -3,7 +3,7 @@
 //   sqlc v1.31.1
 // source: change_feed.sql
 
-package sqlcgen
+package syncdb
 
 import (
 	"context"

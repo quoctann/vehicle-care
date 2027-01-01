@@ -19,6 +19,11 @@ type testDependencies struct {
 	partTypes []*domain.PartType
 }
 
+func (d *testDependencies) RegisterDevice(_ context.Context, _, deviceID string) (time.Time, error) {
+	d.applied = append(d.applied, deviceID)
+	return time.Unix(1, 0), nil
+}
+
 func (d *testDependencies) DeviceRegistered(context.Context, string, string) (bool, error) {
 	return true, nil
 }
@@ -136,5 +141,17 @@ func TestListPartTypesPreservesValuesAndRejectsNilEntries(t *testing.T) {
 	_, err = NewService(&testDependencies{partTypes: []*domain.PartType{nil}}, 10, 10).ListPartTypes(context.Background(), "account-1")
 	if err == nil {
 		t.Fatal("expected error for nil part type")
+	}
+}
+
+func TestRegisterDeviceRequiresUUID(t *testing.T) {
+	deps := &testDependencies{}
+	service := NewService(deps, 10, 10)
+	if _, err := service.RegisterDevice(context.Background(), "account-1", "not-a-uuid"); err == nil || len(deps.applied) != 0 {
+		t.Fatalf("stored an invalid device: err=%v stored=%v", err, deps.applied)
+	}
+	device := uuid.NewString()
+	if at, err := service.RegisterDevice(context.Background(), "account-1", device); err != nil || at.IsZero() || len(deps.applied) != 1 || deps.applied[0] != device {
+		t.Fatalf("at=%v err=%v stored=%v", at, err, deps.applied)
 	}
 }

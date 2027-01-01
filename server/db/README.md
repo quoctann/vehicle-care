@@ -5,9 +5,11 @@ Tài liệu này mô tả quy trình thay đổi schema/query PostgreSQL và c�
 ## Các thư mục liên quan
 
 - `server/db/migrations/`: lịch sử schema, mỗi migration có cặp `.up.sql`/`.down.sql`.
-- `server/db/queries/`: câu SQL có annotation sqlc (`-- name: ...`).
+- `server/db/queries/account/`, `server/db/queries/sync/`: câu SQL có annotation sqlc
+  (`-- name: ...`), chia theo mảng. Mỗi thư mục sinh một package riêng.
 - `server/sqlc.yaml`: cấu hình sqlc; schema input hiện lấy từ `db/migrations`.
-- `server/internal/adapters/postgres/sqlcgen/`: code sinh tự động; không sửa tay.
+- `server/internal/adapters/postgres/sqlcgen/{accountdb,syncdb}/`: code sinh tự động; không
+  sửa tay. Một transaction dùng được cả hai: truyền cùng `tx` vào `New` của từng package.
 - `server/internal/adapters/postgres/`: adapter thủ công dùng generated queries, map domain và điều phối transaction.
 
 ## Thay đổi schema / thêm nghiệp vụ dùng DB
@@ -28,7 +30,7 @@ Tài liệu này mô tả quy trình thay đổi schema/query PostgreSQL và c�
    schema nền tảng, không phải nơi thêm thay đổi mới.
 
 3. Nếu nghiệp vụ cần query, thêm query có tên và cardinality rõ ràng vào file phù hợp
-   trong `server/db/queries/` (hoặc tạo file mới). Ví dụ:
+   trong `server/db/queries/account/` hoặc `sync/` (hoặc tạo file mới). Ví dụ:
 
    ```sql
    -- name: GetServiceLogNote :one
@@ -41,11 +43,10 @@ Tài liệu này mô tả quy trình thay đổi schema/query PostgreSQL và c�
    muốn. Truyền giá trị bằng placeholder `$1`, `$2`, ...; không nối chuỗi từ input vào SQL.
    Tên query sẽ trở thành tên method trong code sinh.
 
-4. Generate code từ `server/`:
+4. Generate code:
 
    ```bash
-   cd server
-   sqlc generate
+   make generate-db
    ```
 
    Lệnh này yêu cầu `sqlc` CLI đã được cài và có trong `PATH`; cấu hình được đọc từ
@@ -53,7 +54,7 @@ Tài liệu này mô tả quy trình thay đổi schema/query PostgreSQL và c�
    của bạn rồi kiểm tra bằng `sqlc version`. Không chạy `go generate` — project hiện
    không khai báo directive đó.
 
-5. Tích hợp code sinh vào adapter: khởi tạo/call method trong `sqlcgen.Queries` từ code
+5. Tích hợp code sinh vào adapter: khởi tạo/call method của `accountdb.Queries` hoặc `syncdb.Queries` từ code
    `internal/adapters/postgres/`, map kiểu dữ liệu sang domain, và xử lý `sql.ErrNoRows`
    cùng transaction/error theo convention hiện hữu. sqlc chỉ sinh typed query; nó không
    tự tạo endpoint, application service, validation, authorization hay transaction flow.
@@ -74,7 +75,7 @@ Tài liệu này mô tả quy trình thay đổi schema/query PostgreSQL và c�
 
 ## Khi chỉ đổi query
 
-Sửa/thêm file trong `server/db/queries/`, chạy `cd server && sqlc generate`, rồi cập
+Sửa/thêm file trong `server/db/queries/`, chạy `make generate-db`, rồi cập
 nhật nơi gọi query trong adapter và chạy test/lint/build backend. Không cần tạo migration
 nếu schema không thay đổi.
 
